@@ -1,0 +1,23 @@
+name: sil
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+  schedule:
+    - cron: '0 15 * * *'   # 23:00 北京时间
+
+jobs:
+  sil:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build SIL
+        working-directory: test
+        run: make
+
+      - name: Run SIL
+        working-directory: test
+        run: ./sil_test
