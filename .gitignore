@@ -54,6 +54,7 @@ bin/
 *.axf
 # 通用可执行文件格式
 *.elf
+*.exe
 # Intel HEX格式固件（常用于MCU烧录）
 *.hex
 # 原始二进制固件（无地址信息）
@@ -233,7 +234,7 @@ CMakeCache.txt
 # CMake安装脚本
 cmake_install.cmake
 # CMake生成的Makefile（不要手动编辑）
-Makefile
+#Makefile
 # CMake生成的脚本文件
 *.cmake
 # 例外：CMakeLists.txt需要提交（这是源文件）
