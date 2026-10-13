@@ -1,8 +1,15 @@
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <math.h>
+
+/* Linux <sys/types.h> (pulled by stdlib.h) defines pid_t as int,
+   conflicting with our pid_t struct. Rename the system one away. */
+#define pid_t linux_pid_t
+#include <stdlib.h>
+#undef pid_t
+
 #include "pid.h"
+
 
 /* ---- simulation config ---- */
 #define DT        0.001f
