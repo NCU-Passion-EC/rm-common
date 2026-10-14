@@ -112,9 +112,9 @@ float PID_Calc(pid_t* pid, float get, float set)
         pid->delta_out += pid->pout + pid->iout + pid->dout;
         Abs_limit(&(pid->delta_out), pid->max_out);
     }
-		
-    pid->err[LAST] = pid->err[NOW];
+	 
     pid->err[LLAST] = pid->err[LAST];   
+    pid->err[LAST] = pid->err[NOW];     
 		
     return pid->pid_mode==POSITION_PID ? pid->pos_out : pid->delta_out;
 	
