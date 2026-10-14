@@ -6,7 +6,7 @@ on:
       - main
   workflow_dispatch:
   schedule:
-    - cron: '0 15 * * *'   # 23:00 北京时间
+    - cron: '0 19 * * *'   # 23:00 北京时间
 
 jobs:
   sil:
