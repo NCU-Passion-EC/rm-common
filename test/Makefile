@@ -1,23 +1,25 @@
 CC      = gcc
-CFLAGS  = -Wall -Wextra -O2 -I../algo
+CFLAGS  = -Wall -Wextra -O2 -I../algo -I.
 LDFLAGS = -lm
 
-TARGET  = sil_test
-SRCS    = main.c ../algo/pid.c
-OBJS    = $(SRCS:.c=.o)
+TARGETS = sil_test arm_gravity_test
 
-all: $(TARGET)
+all: $(TARGETS)
 
-$(TARGET): $(OBJS)
+sil_test: main.o ../algo/pid.o
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+arm_gravity_test: arm_gravity_test.o ../algo/arm_gravity_compensation.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-run: $(TARGET)
-	./$(TARGET)
+run: all
+	./sil_test
+	./arm_gravity_test
 
 clean:
-	$(RM) $(OBJS) $(TARGET) $(TARGET).exe
+	$(RM) *.o ../algo/*.o $(TARGETS) $(TARGETS:=.exe)
 
 .PHONY: all run clean
