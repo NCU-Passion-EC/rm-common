@@ -29,18 +29,6 @@
 /* 内部宏定义 ----------------------------------------------------------------*/
 #define Limit_Range(x,min,max) ((x) < (max)? ((x) > (min)? (x):(min)):(max))//限幅
 
-//宏定义，根据不同指令设置电机操作  1)使能电机   2)失能电机   3)设置零点   4) 清除错误
-#define CMD_MOTOR_ENABLE        1
-#define CMD_MOTOR_DISABLE       2
-#define CMD_MOTOR_SET_ZERO      3
-#define CMD_MOTOR_CLEAR_ERROR   4
-
-//宏定义 + 控制帧ID，修改电机的控制模式 1)MIT模式   2)位置速度模式   3)速度模式   4)力位混控模式
-#define MIT_MODE                0x000
-#define POS_SPEED_MODE          0x100
-#define SPEED_MODE              0x200
-#define FORCE_POS_MODE          0x300
-
 #define P_MIN -PI   //这里限制位置范围[-180°，180°]
 #define P_MAX PI
 #define V_MIN -30.0f        //这里的单位是rad/s,说明书上的最大值是100rad/s
