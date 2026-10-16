@@ -5,6 +5,9 @@ LDFLAGS  ?=
 LDLIBS    = -lm
 
 TEST_TARGETS = crc_test motor_protocol_test remote_protocol_test pid_test arm_gravity_test
+ifeq ($(OS),Windows_NT)
+TEST_SUFFIX = .exe
+endif
 
 .PHONY: all test run sanitize clean
 
@@ -29,10 +32,16 @@ arm_gravity_test: arm_gravity_test.o ../algo/arm_gravity_compensation.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 test: $(TEST_TARGETS)
-	@set -e; for test_binary in $(TEST_TARGETS); do \
-		echo "=== $$test_binary ==="; \
-		./$$test_binary; \
-	done
+	@echo "=== crc_test ==="
+	./crc_test$(TEST_SUFFIX)
+	@echo "=== motor_protocol_test ==="
+	./motor_protocol_test$(TEST_SUFFIX)
+	@echo "=== remote_protocol_test ==="
+	./remote_protocol_test$(TEST_SUFFIX)
+	@echo "=== pid_test ==="
+	./pid_test$(TEST_SUFFIX)
+	@echo "=== arm_gravity_test ==="
+	./arm_gravity_test$(TEST_SUFFIX)
 
 run: test
 
