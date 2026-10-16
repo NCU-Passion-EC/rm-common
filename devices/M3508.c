@@ -99,6 +99,9 @@ void M3508_Conversion(M3508_motor_measure_t *ptr,uint8_t CAN_RX_date[])
 		ptr->round_cnt --;
 	else if (ptr->angle - ptr->last_angle < -4096)
 		ptr->round_cnt ++;
+	if (!ptr->offset_valid)
+		ptr->offset_angle = ptr->angle;
+
 	ptr->total_angle = ptr->round_cnt * 8192 + ptr->angle - ptr->offset_angle;
 	
 	ptr->total_angle_rad=ptr->total_angle/8192.0f*2.0f*3.1415926f;

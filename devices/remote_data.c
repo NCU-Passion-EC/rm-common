@@ -67,13 +67,14 @@ void VT13_Conversion(uint8_t *buff, VT13_Rx_Struct *Customization, uint8_t rxdat
 {
     uint16_t customization_length = 0;
     // 判断长度
-    for (uint8_t i = 0; i < rxdata_len; i++)
+    for (uint16_t i = 0U; (uint16_t)i + 2U <= rxdata_len; i++)
     {
         if (buff[i] == 0xA9 && buff[i + 1] == 0x53)
         {
-            if (Verify_CRC16_Check_Sum(&buff[0 + i], VT13_RX_LEN))
+            if ((uint16_t)i + VT13_RX_LEN <= rxdata_len &&
+                Verify_CRC16_Check_Sum(&buff[i], VT13_RX_LEN))
             {
-                memcpy(&Customization->new_rc_data, (buff + 2), VT13_RX_LEN - 2);
+                memcpy(&Customization->new_rc_data, (buff + i + 2), VT13_RX_LEN - 2);
 
                 Remote_pack->crc_16 = Customization->new_rc_data[17] | (Customization->new_rc_data[18] << 8); //!< KeyBoard value
 
@@ -121,6 +122,11 @@ void VT13_Conversion(uint8_t *buff, VT13_Rx_Struct *Customization, uint8_t rxdat
         // 判断帧头数据是否为0xA5(接收到的一组数据中包含多帧数据，故对于一组数据需要循环判断)
         if (buff[i] == 0xA5)
         {
+            if ((uint16_t)i + LEN_HEADER + LEN_CMDID > rxdata_len)
+            {
+                break;
+            }
+
             // memcpy(&Customization->rx, (buff + LEN_HEADER + LEN_CMDID ), 3);
             // 写入帧头数据,用于判断是否开始存储裁判数据
             memcpy(&Customization->frame_header, buff + i, LEN_HEADER);
@@ -128,13 +134,25 @@ void VT13_Conversion(uint8_t *buff, VT13_Rx_Struct *Customization, uint8_t rxdat
             memcpy(&Customization->cmdID, buff + LEN_HEADER + i, LEN_CMDID);
             // 一帧数据总长度：帧头长度 + 命令码ID长度 + 数据长度 + 帧尾长度
             customization_length = LEN_HEADER + LEN_CMDID + Customization->frame_header.DataLength + LEN_TAIL;
+            if ((uint32_t)LEN_HEADER + LEN_CMDID +
+                Customization->frame_header.DataLength + LEN_TAIL >
+                (uint32_t)rxdata_len - i)
+            {
+                continue;
+            }
             // 帧头CRC8校验及帧尾CRC16校验
-            if (Verify_CRC16_Check_Sum(&buff[0 + i], customization_length) && Verify_CRC8_Check_Sum(&buff[0 + i], LEN_HEADER))
+            if (Verify_CRC16_Check_Sum(&buff[i], customization_length) &&
+                Verify_CRC8_Check_Sum(&buff[i], LEN_HEADER))
             {
                 switch (Customization->cmdID)
                 {
                 case 0x304: // 图传键鼠信息ID!
                 {
+                    if (Customization->frame_header.DataLength < 12U)
+                    {
+                        break;
+                    }
+
                     memcpy(&Customization->mousekey, (buff + LEN_HEADER + LEN_CMDID + i), 12);
                     Customization->mousekey_struct.mouse.x = Customization->mousekey[0] | (Customization->mousekey[1] << 8);
                     Customization->mousekey_struct.mouse.y = Customization->mousekey[2] | (Customization->mousekey[3] << 8);
@@ -147,6 +165,11 @@ void VT13_Conversion(uint8_t *buff, VT13_Rx_Struct *Customization, uint8_t rxdat
 
                 case 0x302: // 自定义控制器ID
                 {
+                    if (Customization->frame_header.DataLength < 30U)
+                    {
+                        break;
+                    }
+
                     memcpy(&Customization->rx, (buff + LEN_HEADER + LEN_CMDID + i), 30);
 
                     for (int j = 0; j < 5; j++)
@@ -163,7 +186,7 @@ void VT13_Conversion(uint8_t *buff, VT13_Rx_Struct *Customization, uint8_t rxdat
                 }
                 break;
                 }
-                i = i + customization_length;
+                i = i + customization_length - 1U;
             }
         }
     }

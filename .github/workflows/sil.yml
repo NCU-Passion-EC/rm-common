@@ -1,25 +1,37 @@
-name: sil
+name: SIL
 
-on:
+"on":
+  pull_request:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      extended:
+        description: Run sanitizer and extended fault-injection tests
+        type: boolean
+        default: false
   schedule:
-    - cron: '0 19 * * *'   # 23:00 北京时间
+    - cron: '0 19 * * *'
 
 jobs:
-  sil:
+  fast:
+    name: Deterministic SIL
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build SIL
+      - name: Run protocol, control, and compensation tests
         working-directory: test
-        run: make
+        run: make test
 
-      - name: Run SIL
+  extended:
+    name: Extended fault-injection SIL
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.extended)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run tests with memory and undefined-behavior sanitizers
         working-directory: test
-        run: |
-          ./sil_test
-          ./arm_gravity_test
+        run: make sanitize
