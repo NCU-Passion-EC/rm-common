@@ -89,7 +89,7 @@ typedef  struct
     ErrorType_e ERRORType;
 } __packed PID_ErrorHandler_t;
 
-typedef  struct pid_t
+typedef  struct FuzzyPID
 {
     float Ref;
     float Kp;
@@ -132,8 +132,8 @@ typedef  struct pid_t
 
     PID_ErrorHandler_t ERRORHandler;
 
-    void (*User_Func1_f)(struct pid_t *pid);
-    void (*User_Func2_f)(struct pid_t *pid);
+    void (*User_Func1_f)(struct FuzzyPID *pid);
+    void (*User_Func2_f)(struct FuzzyPID *pid);
 } __packed PID_t;
 
 void PID_Init(

@@ -1,5 +1,5 @@
 #include "BMI088Middleware.h"
-#include "mcu_port.h"
+#include "mcu_hal.h"
 
 /* 板级配置 ---------------------------------------------------------------
  * 这些默认值只对应某一块 F4 板子。主仓应在自己的板级配置头里先定义，
@@ -82,7 +82,7 @@ void BMI088_delay_us(uint16_t us)
     uint32_t reload = 0;
     reload = SysTick->LOAD;
     /* SystemCoreClock 是 CMSIS 约定的变量(system_<family>.c 提供)，F4/H7 同名，
-       所以这里不需要知道具体芯片族；需要更精确的延时时请改用 DWT(bsp_dwt.h) */
+       所以这里不需要知道具体芯片族；需要更精确的延时时请改用 DWT(utility/Inc/dwt_delay.h) */
     ticks = us * (SystemCoreClock / 1000000);
     told = SysTick->VAL;
     while (1)

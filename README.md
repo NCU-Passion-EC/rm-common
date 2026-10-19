@@ -1,45 +1,131 @@
 # rm-common
 
-`rm-common` 是多台机器人共用的嵌入式控制子仓，提供可复用的控制算法、设备协议、遥控器解析、CRC 校验和 IMU 基础组件。上层主仓负责目标机器的工程组织、板级 HAL、任务调度和安全策略，本仓只提供可移植的业务逻辑与协议实现。
+`rm-common` 是多台机器人共用的嵌入式控制子仓，提供可复用的控制算法、设备协议、传感器驱动、CRC 校验和 IMU 姿态解算。上层主仓负责目标机器的工程组织、板级 HAL、任务调度和安全策略，本仓只提供可移植的业务逻辑与协议实现。
 
-## 仓库边界
+## 分层
+
+按"这行代码离硬件有多远"划成五层。判据只有三条：
+
+1. **直接访问外设（SPI/GPIO/寄存器）** → `driver/`
+2. **只处理字节帧、报文字段和设备状态** → `protocol/`
+3. **只做数值计算，不关心数据从哪来** → `algorithm/`
+
+`utility/` 放没有业务含义的通用件，`interface/` 只放声明。
+
+```
+        tests/  （主机端，只读各层，不参与固件构建）
+           │
+   ┌───────┼────────┐
+   ▼       ▼        ▼
+algorithm/ protocol/ driver/
+   │       │        │
+   └───────┴────────┴──► interface/  ← 声明在这，实现由主仓提供
+           │                 ├─ can_port.h   总线抽象
+           └─────────────►   ├─ mcu_core.h   CMSIS 器件定义
+                             └─ mcu_hal.h    HAL 适配（只有 driver 能用）
+```
+
+### 层间约束
+
+| 层 | 允许包含 | 禁止包含 |
+| --- | --- | --- |
+| `algorithm/` | C 标准库、`utility/`、CMSIS-DSP | `can_port.h`、`mcu_*.h`、任何 HAL |
+| `protocol/` | C 标准库、`utility/`、`interface/Inc/can_port.h` | `mcu_*.h`、任何 HAL |
+| `driver/` | C 标准库、`interface/Inc/mcu_hal.h` | `can_port.h`（驱动不认识总线抽象） |
+| `utility/` | C 标准库、`interface/Inc/mcu_core.h` | `can_port.h`、`mcu_hal.h` |
+| `interface/` | 头文件声明 | 实现 |
+
+这些约束不是写在文档里就算数，`make check-layout` 会逐条 grep 检查，CI 每次都会跑。
+
+## 目录结构
+
+每个模块内部统一分成 `Inc/`（对外头文件）和 `Src/`（实现），模块名用单数、不用缩写：
+
+```
+rm-common/
+├── algorithm/   Inc/ pid.h  controller.h  arm_gravity_compensation.h
+│                     kalman_filter.h  QuaternionEKF.h
+│                Src/ 与 Inc 一一对应
+├── driver/      Inc/ BMI088driver.h  BMI088Middleware.h  BMI088reg.h
+│                Src/ BMI088driver.c  BMI088Middleware.c
+├── protocol/    Inc/ DM4310.h DM4340.h DM8009.h GM6020.h M2006.h M3508.h
+│                     remote_data.h  units.h
+│                Src/ 与 Inc 一一对应
+├── interface/   Inc/ can_port.h  mcu_core.h  mcu_hal.h
+│                Src/ （空，实现由主仓提供）
+├── utility/     Inc/ crc_check.h  dwt_delay.h  user_lib.h
+│                Src/ 与 Inc 一一对应
+└── tests/       Inc/ test.h  arm_math.h
+                 Src/ 各 SIL 测试程序
+                 Makefile
+```
+
+`tests/` 只在主机上编译，永远不参与固件构建。
 
 | 模块 | 主要内容 | 是否依赖具体硬件 |
 | --- | --- | --- |
-| `algo/` | PID、机械臂重力补偿 | 否 |
-| `devices/` | M3508、M2006、GM6020、DM 系列电机协议，DR16/VT13 遥控器解析 | 通过抽象 CAN 接口 |
-| `interfaces/` | 统一 CAN 发送接口、芯片适配层 `mcu_port.h` | 由主仓实现或选择芯片族 |
-| `utils/` | CRC、DWT 时间工具 | 仅 CMSIS 级依赖 |
-| `imu/` | BMI088 驱动、滤波和姿态解算 | 包含传感器访问层 |
-| `test/` | 主机端 SIL 测试 | 否 |
+| `algorithm/` | PID、模糊 PID 控制器、机械臂重力补偿、卡尔曼滤波、四元数 EKF | 否（纯计算，例外见「已知债务」） |
+| `driver/` | BMI088 六轴 IMU 驱动与 SPI/GPIO 中间件 | 是，唯一允许使用 HAL 的层 |
+| `protocol/` | M3508、M2006、GM6020、DM 系列电机协议，DR16/VT13 遥控器解析，单位定义 | 通过 `can_port.h`，不碰 HAL |
+| `interface/` | 总线抽象、芯片适配层 | 由主仓实现或选择芯片族 |
+| `utility/` | CRC、DWT 计时、通用数学函数 | 仅 CMSIS 内核定义 |
+| `tests/` | 主机端 SIL 测试 | 否 |
 
-### 集成约束
+主仓把各层的 `Inc/` 加入 include 路径即可，源码里一律写 `#include "pid.h"`，不写 `#include "algorithm/pid.h"`：
+
+```sh
+-Irm-common/algorithm/Inc -Irm-common/protocol/Inc -Irm-common/driver/Inc \
+-Irm-common/utility/Inc -Irm-common/interface/Inc
+```
+
+### 为什么电机在 `protocol/` 而不是 `driver/`
+
+`M3508.c`、`GM6020.c` 这些文件里没有一行 HAL 调用——它们只把物理量打包成 8 字节帧，交给 `RM_Bus_Send()` 发出去，再把反馈帧解包回结构体。这是**协议**，换成 FDCAN 只是一个实现文件的差别。
+
+`BMI088Middleware.c` 是另一回事：它直接操作 `GPIO_PIN_x`、`SPI_HandleTypeDef`、`SysTick`，换个板子就得改。这才是**驱动**。
+
+判据是"碰不碰外设"，不是"听起来像不像驱动"。
+
+## 集成约束
 
 - 主仓通过 Git submodule、`git subtree` 或锁定 commit 的清单引入本仓，不复制源码维护第二份。
 - 主仓实现 `RM_Bus_Send(void *handle, uint16_t std_id, const uint8_t data[8])`，将标准 CAN ID 和 8 字节负载转发到 F4 CAN 或 H7 FDCAN。
-- 电机协议和遥控器协议不能直接依赖 FreeRTOS、HAL 或具体板卡句柄。
+- `protocol/` 不能直接依赖 FreeRTOS、HAL 或具体板卡句柄。
 - 升级 `rm-common` 时固定到完整 commit SHA，并在主仓 CI 中重新编译所有控制板。
 - 接收外部长度可变的串口或图传数据时，必须保留并传入真实缓冲区长度；解析器不负责处理 DMA 未完成的数据。
 
-### 芯片适配层
+## 芯片适配层
 
-业务代码不直接包含 `stm32f4xx_hal.h` 之类的芯片头文件，芯片族差异只允许出现在 `interfaces/mcu_port.h`：
+业务代码不直接包含 `stm32f4xx_hal.h` 之类的芯片头文件。`interface/Inc/` 里只有两个入口：
+
+| 头文件 | 内容 | 谁可以用 |
+| --- | --- | --- |
+| `mcu_core.h` | CMSIS 器件头（`stm32f4xx.h` / `stm32h7xx.h`），给出 `DWT`、`CoreDebug`、`SystemCoreClock`、`NVIC` | 所有层，只要不引入 HAL |
+| `mcu_hal.h` | 在 `mcu_core.h` 之上再引 `stm32f4xx_hal.h` / `stm32h7xx_hal.h` | **只有 `driver/`** |
+
+芯片族由主仓在编译选项里二选一，不定义时按 `__has_include` 自动探测，两个都找不到才编译期报错：
+
+```
+-DRM_MCU_STM32F4   # -> stm32f4xx.h / stm32f4xx_hal.h
+-DRM_MCU_STM32H7   # -> stm32h7xx.h / stm32h7xx_hal.h
+```
 
 | 位置 | 做法 |
 | --- | --- |
-| `interfaces/mcu_port.h` | 按 `RM_MCU_STM32F4` / `RM_MCU_STM32H7` 选择 HAL 头文件；都不定义时按 `__has_include` 自动探测，两个都找不到才编译期报错 |
-| `utils/bsp_dwt.c` | 内核频率由主仓通过 `DWT_Init(cpu_freq_hz)` 注入，模块自身不读取芯片时钟 |
-| `imu/BMI088Middleware.c` | SPI 句柄与片选引脚是一组 `#ifndef` 默认值，主仓用 `-D` 覆盖 |
+| `utility/Src/dwt_delay.c` | 只包含 `mcu_core.h`；内核频率由主仓通过 `DWT_Init(cpu_freq_hz)` 注入 |
+| `driver/Src/BMI088Middleware.c` | 包含 `mcu_hal.h`；SPI 句柄与片选引脚是 `#ifndef` 默认值，主仓用 `-D` 覆盖 |
 
-`SystemCoreClock` 不是 F4 专属变量：CMSIS 在 `system_<family>.c` 里为每个 STM32 系列定义了同名变量，H7 工程同样可用，所以它可以直接用在板级胶水里。真正需要隔离的是**头文件家族**和**外设句柄**，而不是这个变量。
+`SystemCoreClock` 不是 F4 专属变量：CMSIS 在 `system_<family>.c` 里为每个 STM32 系列定义了同名变量，H7 工程同样可用。真正需要隔离的是**头文件家族**和**外设句柄**，而不是这个变量。
 
 主仓编译公共仓时需要：
 
-- 在 include 路径中加入 `interfaces/`；
+- 在 include 路径中加入 `interface/Inc/`；
 - 定义 `RM_MCU_STM32F4` 或 `RM_MCU_STM32H7` 之一；
 - 初始化时调用 `DWT_Init(SystemCoreClock)`，不要再用无参版本。
 
-同类问题尚未处理：`imu/kalman_filter.c` 通过 `FreeRTOS.h` 的 `pvPortMalloc` 申请内存，公共仓因此无法脱离 FreeRTOS 编译。后续可改为由主仓注入的分配器，与 `can_port.h` 的模式保持一致。
+### 已知债务
+
+`algorithm/Src/kalman_filter.c` 仍然包含 `FreeRTOS.h` 并通过 `pvPortMalloc` 申请矩阵内存，这是 `algorithm/` 目前唯一一处平台依赖。后续可改为由主仓注入的分配器（与 `can_port.h` 同样的模式），届时 `algorithm/` 就能在纯主机环境下编译。
 
 ## SIL 测试
 
@@ -62,34 +148,48 @@ SIL 在主机上执行，不连接 MCU、电机或整车电源。它优先验证
 需要 GCC/Clang、GNU Make 和数学库。Windows 下可在 Git Bash、MSYS2 或支持 `make` 的开发环境中运行。
 
 ```sh
-cd test
+cd tests
+make check        # 分层检查 + 全部测试，提交前跑这个
+```
+
+只跑测试：
+
+```sh
+cd tests
 make test
 ```
 
-只运行 sanitizer 扩展测试：
+只跑分层检查：
 
 ```sh
-cd test
+cd tests
+make check-layout
+```
+
+sanitizer 扩展测试：
+
+```sh
+cd tests
 make sanitize
 ```
 
 清理生成物：
 
 ```sh
-cd test
+cd tests
 make clean
 ```
 
-每个测试程序独立返回 `0/1`，并打印检查项总数。`make test` 任一程序失败即返回非零状态，适合 CI 判定。
+每个测试程序独立返回 `0/1`，并打印检查项总数。`make check` 任一环节失败即返回非零状态，适合 CI 判定。
 
 ## GitHub Actions
 
 `.github/workflows/sil.yml` 使用两个层级：
 
-- **Deterministic SIL**：所有 pull request、`main` push 都执行完整快速测试。
+- **Deterministic SIL**：所有 pull request、`main` push 都执行分层检查和完整快速测试。
 - **Extended fault-injection SIL**：每天定时执行，或在手动触发时选择 `extended`，使用 AddressSanitizer 和 UndefinedBehaviorSanitizer 再执行同一测试集。
 
-PR 检查关注确定性行为；定时任务负责持续发现越界读写、未定义行为以及偶发但严重的解析故障。
+PR 检查关注分层边界和确定性行为；定时任务负责持续发现越界读写、未定义行为以及偶发但严重的解析故障。
 
 ## SIL 能验证什么
 
@@ -112,4 +212,6 @@ SIL 没有真实中断延迟、CAN 总线仲裁、DMA 时序、传感器噪声�
 - 测试期望优先使用固定黄金帧和独立参考算法，避免只把当前实现复制到测试中互相证明。
 - 故障用例至少覆盖损坏 CRC、截断长度、偏移头部和越界输入。
 - 保持测试快速、确定、可离线运行；长时间随机压力测试放入扩展任务。
-- 合并前在本地运行 `make test`，涉及解析器、指针或位运算时再运行 `make sanitize`。
+- 合并前在本地运行 `make check`，涉及解析器、指针或位运算时再运行 `make sanitize`。
+- 新增文件必须落在某个模块的 `Inc/` 或 `Src/` 里，不往仓库根目录放源码；新增模块沿用同样的两级结构。
+- 新增跨层依赖前先想清楚方向：上层可以依赖下层，`algorithm/` 不能反过来依赖 `driver/`。

@@ -1,6 +1,6 @@
 /**
  ******************************************************************************
- * @file	bsp_dwt.c
+ * @file	dwt_delay.c
  * @author  Wang Hongxi
  * @version V1.1.0
  * @date    2022/3/8
@@ -11,7 +11,7 @@
  ******************************************************************************
  */
 #include "dwt_delay.h"
-#include "mcu_port.h"
+#include "mcu_core.h"
 
 DWT_Time_t SysTime;
 static uint32_t CPU_FREQ_Hz, CPU_FREQ_Hz_ms, CPU_FREQ_Hz_us;
