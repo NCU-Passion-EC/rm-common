@@ -1,10 +1,25 @@
 #include "BMI088Middleware.h"
-#include "stm32f4xx_hal.h"
+#include "mcu_port.h"
+
+/* 板级配置 ---------------------------------------------------------------
+ * 这些默认值只对应某一块 F4 板子。主仓应在自己的板级配置头里先定义，
+ * 或在编译选项中用 -D 覆盖，公共仓不承担"记住某块板子引脚"的职责。
+ */
+#ifndef BMI088_USING_SPI_UNIT
 #define BMI088_USING_SPI_UNIT   hspi1
-#define ACC_CS_GPIO_Port  GPIOA
-#define GYRO_CS_GPIO_Port GPIOB
-#define ACC_CS_Pin   GPIO_PIN_4
-#define GYRO_CS_Pin   GPIO_PIN_0
+#endif
+#ifndef ACC_CS_GPIO_Port
+#define ACC_CS_GPIO_Port        GPIOA
+#endif
+#ifndef GYRO_CS_GPIO_Port
+#define GYRO_CS_GPIO_Port       GPIOB
+#endif
+#ifndef ACC_CS_Pin
+#define ACC_CS_Pin              GPIO_PIN_4
+#endif
+#ifndef GYRO_CS_Pin
+#define GYRO_CS_Pin             GPIO_PIN_0
+#endif
 
 
 
@@ -66,6 +81,8 @@ void BMI088_delay_us(uint16_t us)
     uint32_t tcnt = 0;
     uint32_t reload = 0;
     reload = SysTick->LOAD;
+    /* SystemCoreClock 是 CMSIS 约定的变量(system_<family>.c 提供)，F4/H7 同名，
+       所以这里不需要知道具体芯片族；需要更精确的延时时请改用 DWT(bsp_dwt.h) */
     ticks = us * (SystemCoreClock / 1000000);
     told = SysTick->VAL;
     while (1)

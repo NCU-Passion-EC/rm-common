@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | `algo/` | PID、机械臂重力补偿 | 否 |
 | `devices/` | M3508、M2006、GM6020、DM 系列电机协议，DR16/VT13 遥控器解析 | 通过抽象 CAN 接口 |
-| `interfaces/` | 统一 CAN 发送接口 | 由主仓实现 |
-| `utils/` | CRC、DWT 时间工具 | 基础 MCU 支持 |
+| `interfaces/` | 统一 CAN 发送接口、芯片适配层 `mcu_port.h` | 由主仓实现或选择芯片族 |
+| `utils/` | CRC、DWT 时间工具 | 仅 CMSIS 级依赖 |
 | `imu/` | BMI088 驱动、滤波和姿态解算 | 包含传感器访问层 |
 | `test/` | 主机端 SIL 测试 | 否 |
 
@@ -20,6 +20,26 @@
 - 电机协议和遥控器协议不能直接依赖 FreeRTOS、HAL 或具体板卡句柄。
 - 升级 `rm-common` 时固定到完整 commit SHA，并在主仓 CI 中重新编译所有控制板。
 - 接收外部长度可变的串口或图传数据时，必须保留并传入真实缓冲区长度；解析器不负责处理 DMA 未完成的数据。
+
+### 芯片适配层
+
+业务代码不直接包含 `stm32f4xx_hal.h` 之类的芯片头文件，芯片族差异只允许出现在 `interfaces/mcu_port.h`：
+
+| 位置 | 做法 |
+| --- | --- |
+| `interfaces/mcu_port.h` | 按 `RM_MCU_STM32F4` / `RM_MCU_STM32H7` 选择 HAL 头文件；都不定义时按 `__has_include` 自动探测，两个都找不到才编译期报错 |
+| `utils/bsp_dwt.c` | 内核频率由主仓通过 `DWT_Init(cpu_freq_hz)` 注入，模块自身不读取芯片时钟 |
+| `imu/BMI088Middleware.c` | SPI 句柄与片选引脚是一组 `#ifndef` 默认值，主仓用 `-D` 覆盖 |
+
+`SystemCoreClock` 不是 F4 专属变量：CMSIS 在 `system_<family>.c` 里为每个 STM32 系列定义了同名变量，H7 工程同样可用，所以它可以直接用在板级胶水里。真正需要隔离的是**头文件家族**和**外设句柄**，而不是这个变量。
+
+主仓编译公共仓时需要：
+
+- 在 include 路径中加入 `interfaces/`；
+- 定义 `RM_MCU_STM32F4` 或 `RM_MCU_STM32H7` 之一；
+- 初始化时调用 `DWT_Init(SystemCoreClock)`，不要再用无参版本。
+
+同类问题尚未处理：`imu/kalman_filter.c` 通过 `FreeRTOS.h` 的 `pvPortMalloc` 申请内存，公共仓因此无法脱离 FreeRTOS 编译。后续可改为由主仓注入的分配器，与 `can_port.h` 的模式保持一致。
 
 ## SIL 测试
 

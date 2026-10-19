@@ -10,8 +10,8 @@
  *
  ******************************************************************************
  */
-#include "bsp_dwt.h"
-#include "stm32f4xx_hal.h"
+#include "dwt_delay.h"
+#include "mcu_port.h"
 
 DWT_Time_t SysTime;
 static uint32_t CPU_FREQ_Hz, CPU_FREQ_Hz_ms, CPU_FREQ_Hz_us;
@@ -20,10 +20,23 @@ static uint32_t CYCCNT_LAST;
 uint64_t CYCCNT64;
 static void DWT_CNT_Update(void);
 
-void DWT_Init(void)
+void DWT_Init(uint32_t cpu_freq_hz)
 {
-	uint32_t CPU_Freq_mHz=SystemCoreClock/1000000;
-	
+	uint32_t CPU_Freq_mHz;
+
+	/* 未显式传频率时退回 CMSIS 的系统时钟变量(各 STM32 系列同名，不依赖 F4) */
+	if (cpu_freq_hz == 0U)
+	{
+		cpu_freq_hz = (uint32_t)SystemCoreClock;
+	}
+
+	CPU_Freq_mHz = cpu_freq_hz / 1000000U;
+	if (CPU_Freq_mHz == 0U)
+	{
+		/* 频率不合法：保持未初始化状态，避免后续按 0 做除法 */
+		return;
+	}
+
     /* 使能DWT外设 */
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
 
@@ -33,10 +46,11 @@ void DWT_Init(void)
     /* 使能Cortex-M DWT CYCCNT寄存器 */
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
-    CPU_FREQ_Hz = CPU_Freq_mHz * 1000000;
-    CPU_FREQ_Hz_ms = CPU_FREQ_Hz / 1000;
-    CPU_FREQ_Hz_us = CPU_FREQ_Hz / 1000000;
+    CPU_FREQ_Hz = CPU_Freq_mHz * 1000000U;
+    CPU_FREQ_Hz_ms = CPU_FREQ_Hz / 1000U;
+    CPU_FREQ_Hz_us = CPU_FREQ_Hz / 1000000U;
     CYCCNT_RountCount = 0;
+    CYCCNT_LAST = 0;
 }
 
 float DWT_GetDeltaT(uint32_t *cnt_last)

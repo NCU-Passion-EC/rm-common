@@ -21,6 +21,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check chip headers stay in the port layer
+        run: |
+          if grep -rnE '#include[[:space:]]*[<"]stm32[a-z0-9]*xx_hal\.h' \
+               algo devices imu utils test; then
+            echo "::error::芯片 HAL 头文件只能出现在 interfaces/mcu_port.h"
+            exit 1
+          fi
+          echo "OK: 芯片头文件已收敛到 interfaces/mcu_port.h"
+
       - name: Run protocol, control, and compensation tests
         working-directory: test
         run: make test
