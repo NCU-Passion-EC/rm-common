@@ -1,5 +1,5 @@
 #include "arm_gravity_compensation.h"
-#include "arm_math.h"
+#include "math.h"
 #include "stddef.h"
 
 void Arm_Gravity_Compensation(const Arm_Gravity_Param_t *param,
@@ -20,9 +20,9 @@ void Arm_Gravity_Compensation(const Arm_Gravity_Param_t *param,
     float p2_angle = p2_pos + param->link[1].init_angle - p1_angle;
     float p3_angle = p3_pos + PI - param->link[2].init_angle + p2_angle;
 
-    float c1 = arm_cos_f32(p1_angle);
-    float c2 = arm_cos_f32(p2_angle);
-    float c3 = arm_cos_f32(p3_angle);
+    float c1 = cosf(p1_angle);
+    float c2 = cosf(p2_angle);
+    float c3 = cosf(p3_angle);
 
     torque->Pitch3 = G3 * param->link[2].cm_distance * c3;
 
