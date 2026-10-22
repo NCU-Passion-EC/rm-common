@@ -14,7 +14,7 @@
  ******************************************************************************
  */
 #include "QuaternionEKF.h"
-#include "arm_math.h"
+
 QEKF_INS_t QEKF_INS={0};
 
 const float IMU_QuaternionEKF_F[36] = {1, 0, 0, 0, 0, 0,
