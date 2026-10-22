@@ -2,6 +2,8 @@
 #include "math.h"
 #include "stddef.h"
 
+#define PI 3.14159265358979323846
+
 void Arm_Gravity_Compensation(const Arm_Gravity_Param_t *param,
                           float p1_pos, float p2_pos, float p3_pos,
                           Arm_Gravity_Torque_t *torque)
