@@ -26,8 +26,7 @@
 
 #include "stdint.h"
 #include "stdlib.h"
-#include "dsp/matrix_functions.h"
-#include "dsp/fast_math_functions.h"        
+#include "my_matrix.h"       
 
 
 #define mat arm_matrix_instance_f32
