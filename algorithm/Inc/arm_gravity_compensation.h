@@ -8,10 +8,11 @@
 /* 单根连杆参数 */
 typedef struct
 {
-    float loading;        /* 本连杆负载质量(不含本关节电机)，kg          */
-    float link_len;       /* 本关节到下一关节的杆长，m；末端填 0         */
-    float cm_distance;    /* 本关节轴到本连杆负载质心的距离，m           */
-    float init_angle;     /* 自然放置时Pitch1杆与水平面的夹角或两杆之间的夹角，rad    */
+    float loading;        /* 本连杆负载质量(不含本关节电机)，kg            */
+    float link_len;       /* 本关节轴心到下一关节轴心的连线长度，m；末端填 0 */
+    float cm_distance;    /* 本关节轴心到本连杆负载质心的距离，m           */
+    float init_angle;     /* 自然放置时Pitch1和Pitch2轴心连线与水平面的夹角或2和3轴连线与1和2轴连线的夹角，rad */
+    float cm_deflection;  /* 质心和轴心连线与轴心和轴心连线的偏移角，rad  */
 } Arm_Gravity_Link_t;
 
 /* 三关节机械臂重力补偿参数 */
