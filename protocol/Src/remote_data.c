@@ -81,7 +81,21 @@ void VT13_Conversion(uint8_t *buff, VT13_Rx_Struct *Customization, uint8_t rxdat
                 Remote_pack->rc.ch0 = (Customization->new_rc_data[0] | (Customization->new_rc_data[1] << 8)) & 0x07ff;                                                //!< Channel 0
                 Remote_pack->rc.ch1 = ((Customization->new_rc_data[1] >> 3) | (Customization->new_rc_data[2] << 5)) & 0x07ff;                                         //!< Channel 1
                 Remote_pack->rc.ch2 = ((Customization->new_rc_data[2] >> 6) | (Customization->new_rc_data[3] << 2) | (Customization->new_rc_data[4] << 10)) & 0x07ff; //!< Channel 2
-                Remote_pack->rc.ch3 = ((Customization->new_rc_data[4] >> 1) | (Customization->new_rc_data[5] << 7)) & 0x07ff;                                         //!< Channel 3
+                Remote_pack->rc.ch3 = ((Customization->new_rc_data[4] >> 1) | (Customization->new_rc_data[5] << 7)) & 0x07ff;                                         //!< Channel 3 
+                // 设置死区，因为有的遥杆在中间时不为1024，会偏差一点点
+                if (Remote_pack->rc.ch0 - 1024 < 5 && Remote_pack->rc.ch0 - 1024 > -5)
+                    Remote_pack->rc.ch0 = 1024;
+                if (Remote_pack->rc.ch1 - 1024 < 5 && Remote_pack->rc.ch1 - 1024 > -5)
+                    Remote_pack->rc.ch1 = 1024;
+                if (Remote_pack->rc.ch2 - 1024 < 5 && Remote_pack->rc.ch2 - 1024 > -5)
+                    Remote_pack->rc.ch2 = 1024;
+                if (Remote_pack->rc.ch3 - 1024 < 5 && Remote_pack->rc.ch3 - 1024 > -5)
+                    Remote_pack->rc.ch3 = 1024;
+                // 标准化，范围变为-1~1
+                Remote_pack->rc.std_ch0 = (Remote_pack->rc.ch0 - 1024) / 660.0f;
+                Remote_pack->rc.std_ch1 = (Remote_pack->rc.ch1 - 1024) / 660.0f;
+                Remote_pack->rc.std_ch2 = (Remote_pack->rc.ch2 - 1024) / 660.0f;
+                Remote_pack->rc.std_ch3 = (Remote_pack->rc.ch3 - 1024) / 660.0f;
 
                 Remote_pack->rc.switch_toggle = ((Customization->new_rc_data[5] >> 4) & 0x03);     //!< Switch left
                 Remote_pack->rc.pause_button = ((Customization->new_rc_data[5] >> 4) & 0x04) >> 2; //!< Switch right
