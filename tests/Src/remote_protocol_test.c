@@ -66,13 +66,13 @@ static void encode_vt13(uint8_t frame[VT13_RX_LEN], uint16_t ch0, uint16_t ch1,
     Append_CRC16_Check_Sum(frame, VT13_RX_LEN);
 }
 
-static uint16_t encode_image_link(uint8_t frame[48], uint16_t command_id,
+static uint16_t encode_image_link(uint8_t *frame, uint16_t command_id,
                                   const uint8_t *payload, uint16_t payload_length,
                                   uint16_t declared_length)
 {
     uint16_t frame_length = (uint16_t)(LEN_HEADER + LEN_CMDID + payload_length + LEN_TAIL);
 
-    memset(frame, 0, 48U);
+    memset(frame, 0, frame_length);
     frame[0] = 0xA5U;
     frame[1] = (uint8_t)declared_length;
     frame[2] = (uint8_t)(declared_length >> 8U);
@@ -169,74 +169,99 @@ static void test_image_link(void)
 {
     Remote_Pack_t pack;
     VT13_Rx_Struct customization;
-    uint8_t frame[48];
-    uint8_t payload[30] = {0};
+    uint8_t frame[96];                      /* 够装 0x0311 整帧 69 字节，也够 64 字节的超长对端 */
+    uint8_t payload[IMAGE_LINK_CUSTOM_CTRL_LEN] = {0};
     uint8_t truncated_header[3] = {0xA5U, 0x1EU, 0x00U};
     uint16_t frame_length;
 
     memset(&pack, 0, sizeof(pack));
     memset(&customization, 0, sizeof(customization));
-    payload[0] = 0x34U;
-    payload[1] = 0x12U;
-    payload[2] = 0xFEU;
-    payload[3] = 0xFFU;
-    payload[4] = 0x21U;
-    payload[5] = 0x00U;
-    payload[6] = 0x01U;
-    payload[7] = 0x01U;
-    payload[8] = 0x01U;
-    payload[9] = 0x01U;
-    frame_length = encode_image_link(frame, 0x0304U, payload, 12U, 12U);
-    VT13_Conversion(frame, &customization, (uint8_t)frame_length, &pack);
-    TEST_ASSERT_EQ_INT(customization.mousekey_struct.mouse.x, 0x1234);
-    TEST_ASSERT_EQ_INT(customization.mousekey_struct.mouse.y, -2);
-    TEST_ASSERT_EQ_INT(customization.mousekey_struct.mouse.z, 33);
-    TEST_ASSERT_EQ_INT(customization.mousekey_struct.mouse.press_l, 1);
-    TEST_ASSERT_EQ_INT(customization.mousekey_struct.mouse.press_r, 1);
-    TEST_ASSERT_EQ_U16(customization.mousekey_struct.key.v, 0x0101U);
 
+    /* ---- 1) 完整 0x0311：原样搬运，解包阶段绝不解释语义 ---- */
     memset(payload, 0, sizeof(payload));
-    payload[0] = 0x64U;
-    payload[4] = 0x38U;
-    payload[5] = 0xFFU;
-    payload[6] = 0xFFU;
-    payload[7] = 0xFFU;
-    payload[8] = 0x2CU;
-    payload[9] = 0x01U;
-    payload[12] = 0x70U;
-    payload[13] = 0xFEU;
-    payload[14] = 0xFFU;
-    payload[15] = 0xFFU;
-    payload[16] = 0xF4U;
-    payload[17] = 0x01U;
-    payload[20] = 0x07U;
-    frame_length = encode_image_link(frame, 0x0302U, payload, 30U, 30U);
-    VT13_Conversion(frame, &customization, (uint8_t)frame_length, &pack);
-    TEST_ASSERT_EQ_INT(customization.joints_value[0], 100);
-    TEST_ASSERT_EQ_INT(customization.joints_value[1], -200);
-    TEST_ASSERT_EQ_INT(customization.joints_value[2], 300);
-    TEST_ASSERT_EQ_INT(customization.joints_value[3], -400);
-    TEST_ASSERT_EQ_INT(customization.joints_value[4], 500);
-    TEST_ASSERT_EQ_INT(customization.state, 7);
+    payload[0]  = 0x64U;                    /* joints[0] 低字节，误解析就会变成 100 */
+    payload[20] = 0x07U;                    /* state */
+    payload[21] = 0x34U; payload[22] = 0x12U;   /* 鼠标 x = 0x1234 */
+    payload[23] = 0xFEU; payload[24] = 0xFFU;   /* 鼠标 y = -2     */
+    payload[25] = 0x21U; payload[26] = 0x00U;   /* 鼠标 z = 33     */
+    payload[27] = 1U;                           /* 左键 */
+    payload[28] = 1U;                           /* 右键 */
+    payload[29] = 0x01U; payload[30] = 0x01U;   /* key.v = 0x0101  */
 
+    frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, payload,
+                                     IMAGE_LINK_CUSTOM_CTRL_LEN,
+                                     IMAGE_LINK_CUSTOM_CTRL_LEN);
+    TEST_ASSERT_EQ_INT(frame_length, 69);
+    VT13_Conversion(frame, &customization, frame_length, &pack);
+
+    TEST_ASSERT_EQ_INT(customization.cmdID, 0x0311);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.len, IMAGE_LINK_CUSTOM_CTRL_LEN);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.cnt, 1);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0x64);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[20], 0x07);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[59], 0x00);
+    /* 搬运层不许碰业务字段，否则对端格式一变就被垃圾数据污染 */
+    TEST_ASSERT_EQ_INT(pack.joints.value[0], 0);
+    TEST_ASSERT_EQ_INT(pack.joints.state, 0);
+    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.x, 0);
+
+    /* ---- 2) 显式解码：按约定布局取值 ---- */
+    VT13_CustomCtrl_Decode(pack.custom_ctrl.data, &pack);
+    TEST_ASSERT_EQ_INT(pack.joints.value[0], 100);
+    TEST_ASSERT_EQ_INT(pack.joints.state, 7);
+    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.x, 0x1234);
+    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.y, -2);
+    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.z, 33);
+    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.press_l, 1);
+    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.press_r, 1);
+    TEST_ASSERT_EQ_U16(pack.ctrl_mousekey.key, 0x0101U);
+
+    /* ---- 3) 以下全部不得覆盖已有内容 ---- */
     memset(&customization, 0, sizeof(customization));
-    customization.mousekey_struct.mouse.x = 777;
-    customization.joints_value[0] = 888;
+    memset(&pack, 0, sizeof(pack));
+    pack.joints.value[0]     = 888;
+    pack.custom_ctrl.data[0] = 0xABU;
 
-    frame_length = encode_image_link(frame, 0x0304U, payload, 1U, 1U);
-    VT13_Conversion(frame, &customization, (uint8_t)frame_length, &pack);
-    TEST_ASSERT_EQ_INT(customization.mousekey_struct.mouse.x, 777);
+    /* 3.1 数据段只有 59 字节，不足 60 */
+    frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, payload, 59U, 59U);
+    VT13_Conversion(frame, &customization, frame_length, &pack);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.cnt, 0);
+    TEST_ASSERT_EQ_INT(pack.joints.value[0], 888);
 
-    frame_length = encode_image_link(frame, 0x0302U, payload, 3U, 3U);
-    VT13_Conversion(frame, &customization, (uint8_t)frame_length, &pack);
-    TEST_ASSERT_EQ_INT(customization.joints_value[0], 888);
+    /* 3.2 声明 60 但实到 59：帧被 DMA 截断 */
+    frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, payload, 59U, 60U);
+    VT13_Conversion(frame, &customization, frame_length, &pack);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.cnt, 0);
 
-    frame_length = encode_image_link(frame, 0x0302U, payload, 3U, 30U);
-    VT13_Conversion(frame, &customization, (uint8_t)frame_length, &pack);
-    TEST_ASSERT_EQ_INT(customization.joints_value[0], 888);
+    /* 3.3 连帧头都没收全 */
+    VT13_Conversion(truncated_header, &customization, (uint16_t)sizeof(truncated_header), &pack);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
+    TEST_ASSERT_EQ_INT(pack.joints.value[0], 888);
 
-    VT13_Conversion(truncated_header, &customization, sizeof(truncated_header), &pack);
-    TEST_ASSERT_EQ_INT(customization.joints_value[0], 888);
+    /* 3.4 旧命令字 0x0302 / 0x0304 已废弃，必须整帧跳过、一个字段都不动 */
+    frame_length = encode_image_link(frame, 0x0302U, payload, 30U, 30U);
+    VT13_Conversion(frame, &customization, frame_length, &pack);
+    TEST_ASSERT_EQ_INT(pack.joints.value[0], 888);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
+
+    frame_length = encode_image_link(frame, 0x0304U, payload, 12U, 12U);
+    VT13_Conversion(frame, &customization, frame_length, &pack);
+    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.x, 0);
+    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
+
+    /* 3.5 对端多发（声明 64）：只取前 60，不越界 */
+    {
+        uint8_t wide[64];
+        memset(wide, 0x5C, sizeof(wide));
+        frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, wide, 64U, 64U);
+        VT13_Conversion(frame, &customization, frame_length, &pack);
+        TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0x5C);
+        TEST_ASSERT_EQ_INT(pack.custom_ctrl.len, 64);
+        TEST_ASSERT_EQ_INT(pack.custom_ctrl.cnt, 1);
+        TEST_ASSERT_EQ_INT(pack.joints.value[0], 888);
+    }
 }
 
 static void test_vt13_faults(void)
