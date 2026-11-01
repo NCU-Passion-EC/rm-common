@@ -42,19 +42,19 @@
 /* 图传链路命令码 -------------------------------------------------------------
  * 出处：《RoboMaster 2027 机甲大师高校系列赛通信协议 V1.0.0》1.4.1 节、表 1-5
  *
- *   0x0310  机器人 -> 图传链路 -> 自定义终端   数据段 300 字节   频率上限 50Hz   下行
- *   0x0311  自定义终端 -> 图传链路 -> 机器人   数据段  60 字节   频率上限 75Hz   上行
+ *   0x0310  机器人 -> 图传链路 -> 自定义控制器   数据段 300 字节   频率上限 50Hz   下行
+ *   0x0311  自定义控制器 -> 图传链路 -> 机器人   数据段  60 字节   频率上限 75Hz   上行
  *
  * 关键点（务必留意）：
  *   1) 协议对这两条命令的**数据段内部字段不做任何定义**，内容完全由参赛队自行约定。
- *      所以本模块只负责「原样搬运 + 长度校验」，绝不猜测语义，避免把垃圾数据写进业务字段。
+ *      本工程只用 0x0311 传自定义控制器的 7 个关节角度，布局见 Remote_Pack_t.arm_angle。
  *   2) 0x0310 是机器人自己发出去的下行数据，机器人侧正常情况下**收不到**，
  *      解包时会识别出来并整帧跳过，不会打乱后续帧的定位。
  *   3) 0x0310 一整帧有 5+2+300+2 = 309 字节，超过 uint8_t 上限，
  *      所以 VT13_Conversion() 的接收长度参数必须是 uint16_t。
  */
-#define IMAGE_LINK_CMD_CUSTOM_DATA   0x0310U   //机器人发给自定义终端的数据（下行）
-#define IMAGE_LINK_CMD_CUSTOM_CTRL   0x0311U   //自定义终端发给机器人的自定义指令（上行）
+#define IMAGE_LINK_CMD_CUSTOM_DATA   0x0310U   //机器人发给自定义控制器的数据（下行）
+#define IMAGE_LINK_CMD_CUSTOM_CTRL   0x0311U   //自定义控制器发给机器人的关节角度（上行）
 #define IMAGE_LINK_CUSTOM_DATA_LEN   300U      //0x0310 数据段长度
 #define IMAGE_LINK_CUSTOM_CTRL_LEN   60U       //0x0311 数据段长度
 
@@ -83,27 +83,16 @@
                          下  364
 */
 
-/* 图传链路 0x0311 数据段里的鼠标键盘（解码后的语义字段）
- * 与遥控器自带的那套 mouse/key 是**两路独立输入**，所以单独用一个类型，
- * 不能塞进 Remote_Pack_t 里递归自己。 */
-typedef struct
-{
-	int16_t  x;			// 鼠标左右速度
-	int16_t  y;			// 鼠标前后速度
-	int16_t  z;			// 鼠标滚轮速度
-	uint8_t  press_l;	// 鼠标左键
-	uint8_t  press_r;	// 鼠标右键
-	uint16_t key;		// 键盘 16 位位图，含义同 KEY_PRESSED_OFFSET_*
+/* 图传链路 0x0311 数据段里的关节电机角度个数。
+ * 自定义控制器（Custom-Controller）一共回传 7 个关节的角度，单位 rad，float32。 */
+#define ARM_ANGLE_NUM   7
 
-} __attribute__((packed)) MouseKey_t;
-
-/* 新旧遥控器 + 图传链路自定义终端，所有输入统一收在这一张表里。
- * 上层只跟 Remote_Pack_t 打交道，换遥控器/换终端都不用改业务代码。
+/* 新旧遥控器 + 图传链路自定义控制器，所有输入统一收在这一张表里。
+ * 上层只跟 Remote_Pack_t 打交道。
  * 解包函数按来源往对应字段里填：
- *   DR16_Conversion()          -> rc / mouse / key          （旧遥控器，串口）
- *   VT13_Conversion()          -> rc / mouse / key          （新遥控器，图传 0xA9 0x53 帧）
- *                                custom_ctrl                （自定义终端，图传 0x0311 帧，原样）
- *   VT13_CustomCtrl_Decode()   -> joints / ctrl_mousekey    （把 custom_ctrl 按约定格式解开）
+ *   DR16_Conversion()  -> rc / mouse / key    （旧遥控器，串口）
+ *   VT13_Conversion()  -> rc / mouse / key    （新遥控器，图传 0xA9 0x53 帧）
+ *                         arm_angle           （自定义控制器，图传 0x0311 帧）
  */
 typedef struct
 {
@@ -120,19 +109,19 @@ typedef struct
 		float std_ch2;
 		float std_ch3;
 
-		/* 下面两段是新遥控器和旧遥控器区别所在 */
-		// 旧遥控器：2 bit 档位，取值 上=1 / 下=2 / 中=3（注意不是 123 顺序）
-		uint8_t s1;		// 左上拨杆
-		uint8_t s2;		// 右上拨杆
+		/* 拨杆/开关，两种遥控器各管各的：
+		 * DR16 用 s1 / s2；VT13 只有一个 CNS 三档开关，读 switch_toggle。 */
+		uint8_t s1;		// 左上拨杆（DR16）
+		uint8_t s2;		// 右上拨杆（DR16）
 
-		// 新遥控器
-		uint8_t switch_toggle;	// CNS开关
+		/* 以下为新遥控器独有，DR16 解码时全部清 0 */
+		uint8_t switch_toggle;	// CNS开关原始值（0=左 1=中 2=右）
 		uint8_t pause_button;	// 中间按钮
 		uint8_t left_button;	// 左上按钮
 		uint8_t right_button;	// 右上按钮
 		int16_t dial_wheel;		// 左上拨轮
 		uint8_t trigger_button;	// 右上扳机
-		uint8_t mode_selection;	// 自行为新遥控器的三个按键做区分
+		uint8_t mode_selection;	// 四个按钮按优先级归一后的结果
 
 	} __attribute__((packed)) rc;
 
@@ -145,51 +134,46 @@ typedef struct
 		uint8_t press_r;	// 鼠标右键
 		uint8_t press_mid;	// 鼠标中键
 
-		uint8_t new_press_w;
-		uint8_t new_press_s;
-		uint8_t new_press_a;
-		uint8_t new_press_d;
-		uint8_t new_press_shift;
-		uint8_t new_press_ctrl;
-		uint8_t new_press_q;
-		uint8_t new_press_e;
-		uint8_t new_press_r;
-		uint8_t new_press_f;
-		uint8_t new_press_g;
-		uint8_t new_press_z;
-		uint8_t new_press_x;
-		uint8_t new_press_c;
-		uint8_t new_press_v;
-		uint8_t new_press_b;
 	} __attribute__((packed))mouse;
+
 	struct
 	{
-		uint16_t v;
+		uint16_t v;			// 键盘 16 位位图，含义同 KEY_PRESSED_OFFSET_*
+
+		/* 下面是上面这张位图拆出来的单键标志，电平量（按下为 1，松开为 0）。
+		 * 名字就是按键本身，与 KEY_PRESSED_OFFSET_* 一一对应，两种遥控器都填。
+		 * 注意 press_v 是字母 V 键，上面那个 v 是整张位图，两者不是一回事。 */
+		uint8_t press_w;
+		uint8_t press_s;
+		uint8_t press_a;
+		uint8_t press_d;
+		uint8_t press_shift;
+		uint8_t press_ctrl;
+		uint8_t press_q;
+		uint8_t press_e;
+		uint8_t press_r;
+		uint8_t press_f;
+		uint8_t press_g;
+		uint8_t press_z;
+		uint8_t press_x;
+		uint8_t press_c;
+		uint8_t press_v;
+		uint8_t press_b;
+
 	} __attribute__((packed)) key;
 
-	/* ================= 图传链路 0x0311 自定义终端控制信息 =================
-	 * 全部收在本结构体内，业务代码不需要再碰别的结构体。 */
-
-	/* 原始数据段，60 字节一个字节都不改。协议对这段内容不做定义，
-	 * 想怎么看自己看；想按约定格式取值就调 VT13_CustomCtrl_Decode()。 */
+	/* ================= 图传链路 0x0311：自定义控制器的关节角度 =================
+	 * 这条链路只传自定义控制器（Custom-Controller）的 7 个关节电机角度，单位 rad。
+	 * 下标与 manipulator_comm.c 里的发送顺序一致：
+	 *   0 yaw    1 pitch1    2 pitch2    3 pitch3    4 roll1    5 roll2    6 clamp(夹爪)
+	 * 数据段前 28 字节 = 7 个 float32 小端，后面的字节目前不用。 */
 	struct
 	{
-		uint8_t  data[IMAGE_LINK_CUSTOM_CTRL_LEN];	//最近一帧 0x0311 的数据段原文
-		uint16_t len;								//该帧帧头声明的数据段长度（正常 60）
-		uint32_t cnt;								//累计解包成功的帧数，可用于判链路存活
+		float    angle[ARM_ANGLE_NUM];	//7 个关节角度，rad
 
-	} __attribute__((packed)) custom_ctrl;
+		uint32_t cnt;					//累计解包成功的帧数，可用于判链路存活
 
-	/* VT13_CustomCtrl_Decode() 的解析结果 */
-	struct
-	{
-		int32_t  last_value[5];		//上一帧关节值，算速度/加速度用
-		int32_t  value[5];			//本帧关节值
-		uint8_t  state;				//自定义终端上报的状态字
-
-	} __attribute__((packed)) joints;
-
-	MouseKey_t ctrl_mousekey;		//自定义终端的鼠标键盘
+	} __attribute__((packed)) arm_angle;
 
 	uint16_t crc_16;
 
@@ -236,6 +220,15 @@ typedef struct
 }VT13_Rx_Struct;
 
 /* 本模块向外部提供的接口函数原型声明 ---------------------------------------*/
+/**
+ * @brief  判断一根 18 字节 DBUS 帧像不像真帧（帧头/CRC 都没有，只能靠量程判断）
+ * @param  remote_buf 指向 18 字节接收缓冲
+ * @retval 1 = 可信，0 = 丢弃
+ * @note   使用 VT13 时 DBUS 口悬空，噪声帧长度也可能正好 18 字节并被解成随机摇杆值，
+ *         把遥控数据冲掉、还刷新在线计时。调用 DR16_Conversion() 之前先过一遍这个函数。
+ */
+extern uint8_t DR16_Frame_Is_Valid(const uint8_t *remote_buf);
+
 extern void DR16_Conversion(uint8_t *remote_buf, Remote_Pack_t *Remote_pack);
 
 /**
@@ -245,36 +238,15 @@ extern void DR16_Conversion(uint8_t *remote_buf, Remote_Pack_t *Remote_pack);
  * @param  rxdata_len    本次实际收到的字节数
  *                       —— 必须用 uint16_t：0x0310 一整帧 309 字节，uint8_t 装不下
  * @param  Remote_pack   解包结果全部写这里
+ * @retval 本次解出的完整 VT13 遥控帧数（0 表示这一段流里没有可用的遥控帧）
+ *         —— 断联判断要靠它：只有拿到 >0 才说明遥控数据真的刷新了。
+ *            链路上可能只有 0x0311 角度帧而遥控帧丢失，那种情况也算遥控断联。
  * @note   内部按「帧头 + 帧长」逐帧推进，能同时处理：
  *           · 0xA9 0x53  VT13 遥控帧，定长 21 字节（无命令码）-> 写 rc / mouse / key
  *           · 0xA5      裁判系统帧，变长，靠帧头里的 DataLength 算整帧
- *                       其中 0x0311 写 custom_ctrl（原样搬运），0x0310 只跳过
+ *                       其中 0x0311 写 arm_angle（7 个关节角度），0x0310 只跳过
  *         两类帧可以任意交错，各自按自己的长度跳过，互不干扰。
  */
-extern void VT13_Conversion(uint8_t *buff, VT13_Rx_Struct *Internal, uint16_t rxdata_len, Remote_Pack_t *Remote_pack);
-
-/**
- * @brief  把 0x0311 的 60 字节原始载荷，按本工程约定的格式解析成业务字段
- * @param  ctrl          指向 Remote_pack->custom_ctrl.data[0]
- * @param  Remote_pack   解析结果写进 joints.value[] / joints.state / ctrl_mousekey
- * @note   约定的字段布局（小端）：
- *
- *           偏移   长度   含义
- *              0     20   5 个 int32 关节值，依次对应 joints.value[0..4]
- *             20      1   joints.state
- *             21      2   ctrl_mousekey.x (int16)
- *             23      2   ctrl_mousekey.y (int16)
- *             25      2   ctrl_mousekey.z (int16)
- *             27      1   ctrl_mousekey.press_l
- *             28      1   ctrl_mousekey.press_r
- *             29      2   ctrl_mousekey.key (uint16)
- *             31     29   保留
- *
- *         协议本身不定义这 60 字节的内容，上面的布局是本工程与自定义终端之间的约定，
- *         PC 侧必须按同一份布局组包。
- *         想改格式，只改这个函数 + 同步 PC 侧即可，
- *         VT13_Conversion() 的搬运逻辑完全不受影响。
- */
-extern void VT13_CustomCtrl_Decode(const uint8_t *ctrl, Remote_Pack_t *Remote_pack);
+extern uint8_t VT13_Conversion(uint8_t *buff, VT13_Rx_Struct *Internal, uint16_t rxdata_len, Remote_Pack_t *Remote_pack);
 
 #endif

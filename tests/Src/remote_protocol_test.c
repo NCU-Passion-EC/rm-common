@@ -102,6 +102,9 @@ static void test_dr16(void)
     TEST_ASSERT_EQ_INT(pack.rc.ch3, 1024);
     TEST_ASSERT_EQ_INT(pack.rc.s1, 3);
     TEST_ASSERT_EQ_INT(pack.rc.s2, 2);
+    /* 新遥控器独有的字段，DR16 解码时一律清 0 */
+    TEST_ASSERT_EQ_INT(pack.rc.switch_toggle, 0);
+    TEST_ASSERT_EQ_INT(pack.rc.mode_selection, 0);
     TEST_ASSERT_NEAR(pack.rc.std_ch0, 1.0f, 1e-6f);
     TEST_ASSERT_NEAR(pack.rc.std_ch1, -1.0f, 1e-6f);
     TEST_ASSERT_NEAR(pack.rc.std_ch3, 0.0f, 1e-6f);
@@ -134,6 +137,9 @@ static void test_vt13(void)
     TEST_ASSERT_EQ_INT(pack.rc.ch2, 1024);
     TEST_ASSERT_EQ_INT(pack.rc.ch3, 2047);
     TEST_ASSERT_EQ_INT(pack.rc.switch_toggle, 2);
+    /* 新遥控器没有 DR16 那种左右拨杆，s1/s2 不写，保持 0 */
+    TEST_ASSERT_EQ_INT(pack.rc.s1, 0);
+    TEST_ASSERT_EQ_INT(pack.rc.s2, 0);
     TEST_ASSERT_EQ_INT(pack.rc.pause_button, 1);
     TEST_ASSERT_EQ_INT(pack.rc.left_button, 0);
     TEST_ASSERT_EQ_INT(pack.rc.right_button, 1);
@@ -146,10 +152,10 @@ static void test_vt13(void)
     TEST_ASSERT_EQ_INT(pack.mouse.press_r, 1);
     TEST_ASSERT_EQ_INT(pack.mouse.press_mid, 1);
     TEST_ASSERT_EQ_U16(pack.key.v, 0xA55AU);
-    TEST_ASSERT_EQ_INT(pack.mouse.new_press_w, 0);
-    TEST_ASSERT_EQ_INT(pack.mouse.new_press_a, 0);
-    TEST_ASSERT_EQ_INT(pack.mouse.new_press_shift, 1);
-    TEST_ASSERT_EQ_INT(pack.mouse.new_press_b, 1);
+    TEST_ASSERT_EQ_INT(pack.key.press_w, 0);
+    TEST_ASSERT_EQ_INT(pack.key.press_a, 0);
+    TEST_ASSERT_EQ_INT(pack.key.press_shift, 1);
+    TEST_ASSERT_EQ_INT(pack.key.press_b, 1);
     TEST_ASSERT_EQ_U16(pack.crc_16, encoded_crc);
     TEST_ASSERT_EQ_INT(pack.rc.mode_selection, RIGHT_BUTTON_PRESS);
 
@@ -165,102 +171,88 @@ static void test_vt13(void)
     TEST_ASSERT_EQ_U16(pack.crc_16, encoded_crc);
 }
 
+/* 0x0311：自定义控制器 -> 云台，只传 7 个关节角度（float32 小端，数据段前 28 字节） */
 static void test_image_link(void)
 {
     Remote_Pack_t pack;
     VT13_Rx_Struct customization;
     uint8_t frame[96];                      /* 够装 0x0311 整帧 69 字节，也够 64 字节的超长对端 */
-    uint8_t payload[IMAGE_LINK_CUSTOM_CTRL_LEN] = {0};
+    uint8_t payload[IMAGE_LINK_CUSTOM_CTRL_LEN];
     uint8_t truncated_header[3] = {0xA5U, 0x1EU, 0x00U};
+    const float expect[ARM_ANGLE_NUM] = {0.0f, 1.5f, -2.25f, 3.14159f, -0.001f, 180.0f, 7.5f};
     uint16_t frame_length;
+    uint8_t  k;
 
+    /* ---- 1) 完整 0x0311：解出 7 个角度 ---- */
     memset(&pack, 0, sizeof(pack));
     memset(&customization, 0, sizeof(customization));
-
-    /* ---- 1) 完整 0x0311：原样搬运，解包阶段绝不解释语义 ---- */
     memset(payload, 0, sizeof(payload));
-    payload[0]  = 0x64U;                    /* joints[0] 低字节，误解析就会变成 100 */
-    payload[20] = 0x07U;                    /* state */
-    payload[21] = 0x34U; payload[22] = 0x12U;   /* 鼠标 x = 0x1234 */
-    payload[23] = 0xFEU; payload[24] = 0xFFU;   /* 鼠标 y = -2     */
-    payload[25] = 0x21U; payload[26] = 0x00U;   /* 鼠标 z = 33     */
-    payload[27] = 1U;                           /* 左键 */
-    payload[28] = 1U;                           /* 右键 */
-    payload[29] = 0x01U; payload[30] = 0x01U;   /* key.v = 0x0101  */
+    for (k = 0U; k < ARM_ANGLE_NUM; k++)
+    {
+        memcpy(&payload[k * 4U], &expect[k], sizeof(float));   /* 小端机，直接原样放 */
+    }
 
     frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, payload,
-                                     IMAGE_LINK_CUSTOM_CTRL_LEN,
-                                     IMAGE_LINK_CUSTOM_CTRL_LEN);
+                                     IMAGE_LINK_CUSTOM_CTRL_LEN, IMAGE_LINK_CUSTOM_CTRL_LEN);
     TEST_ASSERT_EQ_INT(frame_length, 69);
     VT13_Conversion(frame, &customization, frame_length, &pack);
 
     TEST_ASSERT_EQ_INT(customization.cmdID, 0x0311);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.len, IMAGE_LINK_CUSTOM_CTRL_LEN);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.cnt, 1);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0x64);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[20], 0x07);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[59], 0x00);
-    /* 搬运层不许碰业务字段，否则对端格式一变就被垃圾数据污染 */
-    TEST_ASSERT_EQ_INT(pack.joints.value[0], 0);
-    TEST_ASSERT_EQ_INT(pack.joints.state, 0);
-    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.x, 0);
+    TEST_ASSERT_EQ_INT(pack.arm_angle.cnt, 1);
+    for (k = 0U; k < ARM_ANGLE_NUM; k++)
+    {
+        TEST_ASSERT_NEAR(pack.arm_angle.angle[k], expect[k], 1e-5f);
+    }
 
-    /* ---- 2) 显式解码：按约定布局取值 ---- */
-    VT13_CustomCtrl_Decode(pack.custom_ctrl.data, &pack);
-    TEST_ASSERT_EQ_INT(pack.joints.value[0], 100);
-    TEST_ASSERT_EQ_INT(pack.joints.state, 7);
-    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.x, 0x1234);
-    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.y, -2);
-    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.z, 33);
-    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.press_l, 1);
-    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.press_r, 1);
-    TEST_ASSERT_EQ_U16(pack.ctrl_mousekey.key, 0x0101U);
-
-    /* ---- 3) 以下全部不得覆盖已有内容 ---- */
-    memset(&customization, 0, sizeof(customization));
+    /* ---- 2) 以下全部不得覆盖已有角度 ---- */
     memset(&pack, 0, sizeof(pack));
-    pack.joints.value[0]     = 888;
-    pack.custom_ctrl.data[0] = 0xABU;
+    memset(&customization, 0, sizeof(customization));
+    pack.arm_angle.angle[0] = 888.0f;
+    pack.arm_angle.cnt      = 5U;
 
-    /* 3.1 数据段只有 59 字节，不足 60 */
-    frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, payload, 59U, 59U);
+    /* 2.1 数据段只有 27 字节，不够 7 个 float */
+    frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, payload, 27U, 27U);
     VT13_Conversion(frame, &customization, frame_length, &pack);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.cnt, 0);
-    TEST_ASSERT_EQ_INT(pack.joints.value[0], 888);
+    TEST_ASSERT_NEAR(pack.arm_angle.angle[0], 888.0f, 1e-6f);
+    TEST_ASSERT_EQ_INT(pack.arm_angle.cnt, 5);
 
-    /* 3.2 声明 60 但实到 59：帧被 DMA 截断 */
-    frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, payload, 59U, 60U);
+    /* 2.2 声明 28 但实到 27：帧被 DMA 截断 */
+    frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, payload, 27U, 28U);
     VT13_Conversion(frame, &customization, frame_length, &pack);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.cnt, 0);
+    TEST_ASSERT_NEAR(pack.arm_angle.angle[0], 888.0f, 1e-6f);
+    TEST_ASSERT_EQ_INT(pack.arm_angle.cnt, 5);
 
-    /* 3.3 连帧头都没收全 */
+    /* 2.3 连帧头都没收全 */
     VT13_Conversion(truncated_header, &customization, (uint16_t)sizeof(truncated_header), &pack);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
-    TEST_ASSERT_EQ_INT(pack.joints.value[0], 888);
+    TEST_ASSERT_NEAR(pack.arm_angle.angle[0], 888.0f, 1e-6f);
+    TEST_ASSERT_EQ_INT(pack.arm_angle.cnt, 5);
 
-    /* 3.4 旧命令字 0x0302 / 0x0304 已废弃，必须整帧跳过、一个字段都不动 */
+    /* 2.4 旧命令字 0x0302 / 0x0304 已废弃，必须整帧跳过、一个字段都不动 */
     frame_length = encode_image_link(frame, 0x0302U, payload, 30U, 30U);
     VT13_Conversion(frame, &customization, frame_length, &pack);
-    TEST_ASSERT_EQ_INT(pack.joints.value[0], 888);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
+    TEST_ASSERT_NEAR(pack.arm_angle.angle[0], 888.0f, 1e-6f);
+    TEST_ASSERT_EQ_INT(pack.arm_angle.cnt, 5);
 
-    frame_length = encode_image_link(frame, 0x0304U, payload, 12U, 12U);
+    frame_length = encode_image_link(frame, 0x0304U, payload, 28U, 28U);
     VT13_Conversion(frame, &customization, frame_length, &pack);
-    TEST_ASSERT_EQ_INT(pack.ctrl_mousekey.x, 0);
-    TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0xAB);
+    TEST_ASSERT_NEAR(pack.arm_angle.angle[0], 888.0f, 1e-6f);
+    TEST_ASSERT_EQ_INT(pack.arm_angle.cnt, 5);
 
-    /* 3.5 对端多发（声明 64）：只取前 60，不越界 */
+    /* ---- 3) 对端多发（声明 64）：仍只取前 28 字节，不越界 ---- */
     {
         uint8_t wide[64];
-        memset(wide, 0x5C, sizeof(wide));
+        memset(wide, 0, sizeof(wide));
+        for (k = 0U; k < ARM_ANGLE_NUM; k++)
+        {
+            memcpy(&wide[k * 4U], &expect[k], sizeof(float));
+        }
         frame_length = encode_image_link(frame, IMAGE_LINK_CMD_CUSTOM_CTRL, wide, 64U, 64U);
         VT13_Conversion(frame, &customization, frame_length, &pack);
-        TEST_ASSERT_EQ_INT(pack.custom_ctrl.data[0], 0x5C);
-        TEST_ASSERT_EQ_INT(pack.custom_ctrl.len, 64);
-        TEST_ASSERT_EQ_INT(pack.custom_ctrl.cnt, 1);
-        TEST_ASSERT_EQ_INT(pack.joints.value[0], 888);
+        for (k = 0U; k < ARM_ANGLE_NUM; k++)
+        {
+            TEST_ASSERT_NEAR(pack.arm_angle.angle[k], expect[k], 1e-5f);
+        }
+        TEST_ASSERT_EQ_INT(pack.arm_angle.cnt, 6);
     }
 }
 
@@ -290,11 +282,41 @@ static void test_vt13_faults(void)
     TEST_ASSERT_EQ_INT(pack.rc.ch0, 910);
 }
 
+/* 悬空口的噪声帧必须被挡住：长度对了不代表是真帧 */
+static void test_dr16_frame_valid(void)
+{
+    uint8_t frame[DR16_RX_LEN];
+
+    /* 正常帧：四通道在量程内，s1/s2 都是三档值 */
+    encode_dr16(frame, 1684U, 364U, 1024U, 1300U, 1U, 3U, 0, 0, 0, 0U, 0U, 0U);
+    TEST_ASSERT_EQ_INT(DR16_Frame_Is_Valid(frame), 1);
+
+    /* 通道越界（噪声特征） */
+    encode_dr16(frame, 100U, 364U, 1024U, 1300U, 1U, 3U, 0, 0, 0, 0U, 0U, 0U);
+    TEST_ASSERT_EQ_INT(DR16_Frame_Is_Valid(frame), 0);
+    encode_dr16(frame, 1684U, 364U, 1024U, 2000U, 1U, 3U, 0, 0, 0, 0U, 0U, 0U);
+    TEST_ASSERT_EQ_INT(DR16_Frame_Is_Valid(frame), 0);
+
+    /* 拨杆读到 0：DBUS 没接过遥控器 / 帧不完整 */
+    encode_dr16(frame, 1024U, 1024U, 1024U, 1024U, 0U, 3U, 0, 0, 0, 0U, 0U, 0U);
+    TEST_ASSERT_EQ_INT(DR16_Frame_Is_Valid(frame), 0);
+    encode_dr16(frame, 1024U, 1024U, 1024U, 1024U, 1U, 0U, 0, 0, 0, 0U, 0U, 0U);
+    TEST_ASSERT_EQ_INT(DR16_Frame_Is_Valid(frame), 0);
+
+    /* 全 0xFF 噪声 */
+    memset(frame, 0xFF, sizeof(frame));
+    TEST_ASSERT_EQ_INT(DR16_Frame_Is_Valid(frame), 0);
+
+    /* 空指针 */
+    TEST_ASSERT_EQ_INT(DR16_Frame_Is_Valid(0), 0);
+}
+
 int main(void)
 {
     test_dr16();
     test_vt13();
     test_image_link();
     test_vt13_faults();
+    test_dr16_frame_valid();
     return test_finish("remote-protocol");
 }
