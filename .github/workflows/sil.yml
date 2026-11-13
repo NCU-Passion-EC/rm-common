@@ -21,9 +21,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Layering check and SIL tests
+      # 分层边界 + 18 个公共头文件自包含 + 8 个测试套件，全开 -Werror
+      - name: Static checks and SIL tests
         working-directory: tests
         run: make check
+
+      # UBSan 很便宜（不需要影子内存），放在每个 PR 上跑：
+      # 移位越界、有符号溢出、非对齐访问这类问题在板上不会崩，
+      # 但会静默算出错误的姿态角，最值得早发现。
+      - name: UndefinedBehaviorSanitizer pass
+        working-directory: tests
+        run: make ubsan
 
   extended:
     name: Extended fault-injection SIL
@@ -32,6 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ASan + UBSan：越界读写、use-after-free、内存泄漏
       - name: Run tests with memory and undefined-behavior sanitizers
         working-directory: tests
         run: make sanitize

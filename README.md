@@ -55,7 +55,7 @@ rm-common/
 │                Src/ （空，实现由主仓提供）
 ├── utility/     Inc/ crc_check.h  dwt_delay.h  user_lib.h
 │                Src/ 与 Inc 一一对应
-└── tests/       Inc/ test.h  arm_math.h
+└── tests/       Inc/ test.h  test_bus.h（测试框架 / 假总线）
                  Src/ 各 SIL 测试程序
                  Makefile
 ```
@@ -133,15 +133,27 @@ SIL 在主机上执行，不连接 MCU、电机或整车电源。它优先验证
 
 ### 测试分层
 
+每个 `*_test.c` 是一个独立可执行文件，对应一个模块域，合计 8 个套件、约 5400 条断言：
+
 | 测试 | 覆盖内容 |
 | --- | --- |
-| `crc_test` | CRC8/CRC16 独立位运算对照、追加/验证、单 bit 篡改、非法长度 |
-| `motor_protocol_test` | M3508、GM6020、DM4310 控制帧、大端/位域打包、限幅、总线错误传播、反馈换算和多圈累计 |
-| `remote_protocol_test` | DR16/VT13 黄金帧、通道死区、按键/鼠标映射、偏移帧、坏 CRC、截断数据 |
-| `pid_test` | PID 阶跃响应、超调、调节时间、稳态误差 |
-| `arm_gravity_test` | 不同机械臂姿态下的重力补偿解析值 |
+| `crc_test` | CRC8/CRC16 与逐位参考实现对拍、两套实现互相比对、追加/验证、单 bit 篡改、非法长度 |
+| `referee_test` | 裁判系统 32 条命令码组帧/解包全量回归、命令码表与结构体尺寸交叉校验、流式解析（分片/连帧/前导噪声/数据段含 0xA5/坏 CRC/超长帧/缓冲溢出）、0x0301 位域布局、数据新鲜度与毫秒回绕 |
+| `remote_test` | DR16 通道/死区/16 键位图、新遥控器独有字段清零、VT13 四键优先级、0x0311 关节角度、混流不错位（0x0310 内埋合法假帧头）、噪声 fuzz |
+| `motor_test` | M3508/M2006/GM6020 电流帧线序与限幅、扭矩闭环、上下电零点、跨 8191→0 的多圈连续性、DM 系列 MIT 指令-反馈闭环与命令字节 |
+| `pid_test` | P/I/D 单步对拍（含微分一阶低通）、积分限幅与退饱和、死区与异常误差保护、增量式、改进式前馈与"微分作用于测量"、闭环阶跃指标 |
+| `arm_gravity_test` | 手算姿态值、随机网格与参考模型对拍、对负载线性可叠加、三连杆全竖直时力矩为零、翻转 180° 反号、`init_angle` 与零点一致 |
+| `user_lib_test` | 快速开方精度与边界、斜坡速率与限幅、逐点限幅/死区/角度折叠、最小二乘拟合斜率与平滑 |
+| `matrix_test` | 加、减、乘、转置与尺寸检查、转置两次还原、1~4 阶求逆后 A·A⁻¹ = I、奇异矩阵与非方阵拒绝 |
 
-`motor_protocol_test` 和 `remote_protocol_test` 是跨机器复用的回归基础。电机控制器、遥控器字段或 CAN 抽象接口发生变更时，必须先让这些测试通过，再更新上层机器人工程。
+`referee_test`、`remote_test`、`motor_test` 是跨机器复用的回归基础。电机控制器、遥控器字段、图传链路或 CAN 抽象接口发生变更时，必须先让这些测试通过，再更新上层机器人工程。
+
+### 静态检查
+
+除了跑测试，`make check` 还做两件事：
+
+- `make check-layout`：分层边界（HAL 头文件只能出现在 `interface/`，`algorithm/` 不得依赖端口层）。
+- `make check-headers`：18 个公共头文件逐个单独包含编译，确保没有"靠别的头文件顺带引入"的隐藏依赖。
 
 ### 运行方法
 
@@ -159,18 +171,20 @@ cd tests
 make test
 ```
 
-只跑分层检查：
+只跑静态检查：
 
 ```sh
 cd tests
-make check-layout
+make check-layout     # 分层边界
+make check-headers    # 头文件自包含
 ```
 
 sanitizer 扩展测试：
 
 ```sh
 cd tests
-make sanitize
+make sanitize         # ASan + UBSan（CI 用）
+make ubsan            # 只开 UBSan（受限容器里 ASan 起不来时用这个）
 ```
 
 清理生成物：
@@ -180,7 +194,19 @@ cd tests
 make clean
 ```
 
-每个测试程序独立返回 `0/1`，并打印检查项总数。`make check` 任一环节失败即返回非零状态，适合 CI 判定。
+`make test` 会跑完全部套件再汇总——某个模块挂了不会挡住其它模块的结论，一次就能看到整体状态。每个套件独立返回 `0/1` 并打印"用例数 / 断言数 / 失败数"，`make check` 任一环节失败即返回非零状态，适合 CI 判定。
+
+输出样例：
+
+```
+[remote link (DBUS / VT13 / 图传 0x0311)]
+  FAIL  0x0311 七个关节角度
+        Src/remote_test.c:468: pack.arm_angle.angle[0] ~= 888.0  实际 0 / 期望 888 (容差 1e-06, 偏差 888)
+  ok    混流不错位（0x0310 内埋假帧头）
+remote link (DBUS / VT13 / 图传 0x0311): FAILED (13 cases, 2884 checks, 1 failures)
+```
+
+失败信息带文件名、行号、实际值、期望值和容差，不需要再自己加 printf 复现。
 
 ## GitHub Actions
 
