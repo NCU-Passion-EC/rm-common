@@ -26,7 +26,6 @@ void Arm_Gravity_Compensation(const Arm_Gravity_Param_t *param,
     float c1_d = cosf(p1_angle + param->link[0].cm_deflection);
     float c2 = cosf(p2_angle);
     float c2_d = cosf(p2_angle + param->link[1].cm_deflection);
-    float c3 = cosf(p3_angle);
     float c3_d = cosf(p3_angle + param->link[2].cm_deflection);
 
     torque->Pitch3 = G3 * param->link[2].cm_distance * c3_d;
