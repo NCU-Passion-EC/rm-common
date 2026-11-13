@@ -133,7 +133,7 @@ static void test_gm6020(void)
     GM6020_Conversion(&motor, feedback);
     TEST_ASSERT_EQ_U16(motor.angle, 8192U);
     TEST_ASSERT_EQ_INT(motor.speed_rpm, 120);
-    TEST_ASSERT_EQ_INT(motor.given_current, 2000);
+    TEST_ASSERT_EQ_INT(motor.real_current, 2000);
     TEST_ASSERT_EQ_U16(motor.temperature, 60U);
     TEST_ASSERT_NEAR(motor.total_angle_rad, 0.0f, 1e-6f);
     TEST_ASSERT_NEAR(motor.speed_rad, 120.0f / 9.54929659f, 1e-5f);
