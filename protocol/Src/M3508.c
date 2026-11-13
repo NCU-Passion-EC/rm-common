@@ -90,22 +90,29 @@ void M3508_Torque_Control( void * hcan, int16_t canid, float tq1, float tq2, flo
 void M3508_Conversion(M3508_motor_measure_t *ptr,uint8_t CAN_RX_date[])
 {	
 	ptr->msg_cnt ++;					//收到报文计数, 上层用它判断"这一周期有没有新反馈"
-	ptr->last_angle = ptr->angle;
 	ptr->angle = (uint16_t)(CAN_RX_date[0]<<8 | CAN_RX_date[1]) ;
 	ptr->speed_rpm  = (int16_t)(CAN_RX_date[2]<<8 | CAN_RX_date[3]);
 	ptr->real_current = (int16_t)(CAN_RX_date[4]<<8 | CAN_RX_date[5]);
 	ptr->temperature = CAN_RX_date[6];
 
-	if(ptr->angle - ptr->last_angle > 4096)
-		ptr->round_cnt --;
-	else if (ptr->angle - ptr->last_angle < -4096)
-		ptr->round_cnt ++;
-
     if(!ptr->offset_valid)
 	{
+		/* 上电第一帧：直接以当前角度为零点，同时把 last_angle 对齐到它。
+		 * 顺序很重要——先记零点，再进入圈数统计。否则若上电角度落在 4097~8191，
+		 * 下面那句 angle - last_angle(初值 0) 会被误判成"倒转了一圈"，
+		 * round_cnt 直接变 -1，总角度凭空少 8192 个码值。 */
 		ptr->offset_angle = ptr->angle;
         ptr->offset_angle_rad = ptr->offset_angle * coder2radian;
 		ptr->offset_valid	  = true;
+		ptr->last_angle = ptr->angle;
+	}
+	else
+	{
+		if((int32_t)ptr->angle - (int32_t)ptr->last_angle > 4096)
+			ptr->round_cnt --;
+		else if ((int32_t)ptr->angle - (int32_t)ptr->last_angle < -4096)
+			ptr->round_cnt ++;
+		ptr->last_angle = ptr->angle;
 	}
 
     ptr->speed_rad = ptr->speed_rpm / rpm2radian;
@@ -113,7 +120,7 @@ void M3508_Conversion(M3508_motor_measure_t *ptr,uint8_t CAN_RX_date[])
 	ptr->total_angle_rad = ptr->total_angle * coder2radian;
 
     ptr->output_speed_rad = ptr->speed_rad / M3508_REDUCTION_RATIO;
-    ptr->output_total_angle_rad = (ptr->total_angle_rad - ptr->offset_angle_rad) / M3508_REDUCTION_RATIO;
+    ptr->output_total_angle_rad = ptr->total_angle_rad / M3508_REDUCTION_RATIO;
 
     ptr->torque = ptr->real_current * M3508_CURRENT_MAPPING * M3508_TQRQUE_CONST_WITHOUTBOX;
     ptr->output_torque = ptr->real_current * M3508_CURRENT_MAPPING * M3508_TQRQUE_CONST_WITHBOX;
