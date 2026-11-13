@@ -96,14 +96,14 @@ void GM6020_Current_Control(void *hcan, int16_t canid, int16_t iq1, int16_t iq2,
  */
 void GM6020_Conversion(GM6020_motor_measure_t *ptr, uint8_t CAN_RX_date[])
 {
-    ptr->rx_cnt ++;					//收到报文计数, 每帧自增, 用于掉线保护(注意不是上面的 msg_cnt)
+    ptr->msg_cnt ++;
     ptr->last_angle = ptr->angle;
     ptr->angle = (uint16_t)(CAN_RX_date[0] << 8 | CAN_RX_date[1]);
     ptr->speed_rpm = (int16_t)(CAN_RX_date[2] << 8 | CAN_RX_date[3]);
-    ptr->given_current = (int16_t)(CAN_RX_date[4] << 8 | CAN_RX_date[5]);
+    ptr->real_current = (int16_t)(CAN_RX_date[4] << 8 | CAN_RX_date[5]);
     ptr->temperature = CAN_RX_date[6];
 
-    if (ptr->msg_cnt < 10)
+    if (ptr->msg_cnt < 10)  // 上电后计数，保证稳定
         ptr->msg_cnt++;
     else
     {
@@ -122,4 +122,5 @@ void GM6020_Conversion(GM6020_motor_measure_t *ptr, uint8_t CAN_RX_date[])
 
     ptr->total_angle_rad = ptr->total_angle * coder2radian;
     ptr->speed_rad = ptr->speed_rpm / rpm2radian;
+    ptr->torque = ptr->real_current * GM6020_CURRENT_MAPPING * GM6020_TORQUE_CONST;
 }

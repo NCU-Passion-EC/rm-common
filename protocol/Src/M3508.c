@@ -89,31 +89,32 @@ void M3508_Torque_Control( void * hcan, int16_t canid, float tq1, float tq2, flo
 */
 void M3508_Conversion(M3508_motor_measure_t *ptr,uint8_t CAN_RX_date[])
 {	
+	ptr->msg_cnt ++;					//收到报文计数, 上层用它判断"这一周期有没有新反馈"
 	ptr->last_angle = ptr->angle;
 	ptr->angle = (uint16_t)(CAN_RX_date[0]<<8 | CAN_RX_date[1]) ;
 	ptr->speed_rpm  = (int16_t)(CAN_RX_date[2]<<8 | CAN_RX_date[3]);
 	ptr->real_current = (int16_t)(CAN_RX_date[4]<<8 | CAN_RX_date[5]);
 	ptr->temperature = CAN_RX_date[6];
-	
+
 	if(ptr->angle - ptr->last_angle > 4096)
 		ptr->round_cnt --;
 	else if (ptr->angle - ptr->last_angle < -4096)
 		ptr->round_cnt ++;
-	if (!ptr->offset_valid)
-		ptr->offset_angle = ptr->angle;
 
-	ptr->total_angle = ptr->round_cnt * 8192 + ptr->angle - ptr->offset_angle;
-	
-	ptr->total_angle_rad=ptr->total_angle/8192.0f*2.0f*3.1415926f;
-	ptr->speed_rad=ptr->speed_rpm/60.0f*2*3.1415926f;
-	
-	if(!ptr->offset_valid)
+    if(!ptr->offset_valid)
 	{
-		ptr->offset_angle_rad = ptr->total_angle_rad;
+		ptr->offset_angle = ptr->angle;
+        ptr->offset_angle_rad = ptr->offset_angle * coder2radian;
 		ptr->offset_valid	  = true;
 	}
-	
-	ptr->output_total_angle_rad=(ptr->total_angle_rad - ptr->offset_angle_rad)/M3508_REDUCTION_RATIO;
-	ptr->output_speed_rad=ptr->speed_rad/M3508_REDUCTION_RATIO;
-	ptr->output_torque=ptr->real_current*M3508_CURRENT_MAPPING*M3508_TQRQUE_CONST_WITHBOX;
+
+    ptr->speed_rad = ptr->speed_rpm / rpm2radian;
+	ptr->total_angle = ptr->round_cnt * 8192 + ptr->angle - ptr->offset_angle;
+	ptr->total_angle_rad = ptr->total_angle * coder2radian;
+
+    ptr->output_speed_rad = ptr->speed_rad / M3508_REDUCTION_RATIO;
+    ptr->output_total_angle_rad = (ptr->total_angle_rad - ptr->offset_angle_rad) / M3508_REDUCTION_RATIO;
+
+    ptr->torque = ptr->real_current * M3508_CURRENT_MAPPING * M3508_TQRQUE_CONST_WITHOUTBOX;
+    ptr->output_torque = ptr->real_current * M3508_CURRENT_MAPPING * M3508_TQRQUE_CONST_WITHBOX;
 }

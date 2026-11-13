@@ -13,7 +13,6 @@
 typedef struct{
 	int16_t 		speed_rpm;		        //转子转速
 	int16_t  		real_current; 	        //实际转矩电流
-	int16_t  		given_current;	        //给定转矩电流
 	uint8_t  		temperature;	        //电机温度
 	uint16_t 		angle;			        //转子机械角度abs angle range:[0,8191]
 	uint16_t 		last_angle;		        //上一次转子机械角度
@@ -21,8 +20,8 @@ typedef struct{
 	int32_t			round_cnt;		        //电机转子转动圈数
 	int32_t			total_angle;	        //电机总转动圈数，编码器单位
 	int32_t			msg_cnt;		        //CAN接收数据次数（用于获取电机转子初始角度）
-	uint8_t			rx_cnt;	                //收到报文计数, 每帧自增, 用于掉线保护(别和上面的 msg_cnt 混了)
 
+	float			torque;			    	//由电流换算得到的输出扭矩
 	float           total_angle_rad ;       //总角度，单位rad
 	float           speed_rad;              //转速，单位rad/s
 	bool	  		offset_valid;	        //是否已记录上电角度

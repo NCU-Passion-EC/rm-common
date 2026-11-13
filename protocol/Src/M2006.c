@@ -102,23 +102,26 @@ void M2006_Conversion(M2006_motor_measure_t *ptr,uint8_t CAN_RX_date[])
 	ptr->speed_rpm  = (int16_t)(CAN_RX_date[2]<<8 | CAN_RX_date[3]);
 	ptr->real_current = (int16_t)(CAN_RX_date[4]<<8 | CAN_RX_date[5]);
 	ptr->temperature = CAN_RX_date[6];
-	
-    ptr->speed_rad  = ptr->speed_rpm / rpm2radian;
 
 	if(ptr->angle - ptr->last_angle > 4096)
 		ptr->round_cnt --;
 	else if (ptr->angle - ptr->last_angle < -4096)
 		ptr->round_cnt ++;
 
-	ptr->total_angle = ptr->round_cnt * 8192 + ptr->angle - ptr->offset_angle;          //这里的offset_angle是偏移角度，用于镖架同步带的标定
-	ptr->total_angle_rad = ptr->total_angle * coder2radian;
-	
-	if(!ptr->offset_valid)
+    if(!ptr->offset_valid)
 	{
-		ptr->offset_angle_rad = ptr->total_angle_rad;
+		ptr->offset_angle = ptr->angle;
+        ptr->offset_angle_rad = ptr->offset_angle * coder2radian;
 		ptr->offset_valid	  = true;
 	}
 
+    ptr->speed_rad = ptr->speed_rpm / rpm2radian;
+	ptr->total_angle = ptr->round_cnt * 8192 + ptr->angle - ptr->offset_angle;
+	ptr->total_angle_rad = ptr->total_angle * coder2radian;
+
     ptr->output_speed_rad = ptr->speed_rad / M2006_REDUCTION_RATIO;
     ptr->output_total_angle_rad = (ptr->total_angle_rad - ptr->offset_angle_rad) / M2006_REDUCTION_RATIO;
+
+    ptr->torque = ptr->real_current * M2006_CURRENT_MAPPING * M2006_TQRQUE_CONST_WITHOUTBOX;
+    ptr->output_torque = ptr->real_current * M2006_CURRENT_MAPPING * M2006_TQRQUE_CONST_WITHBOX;
 }

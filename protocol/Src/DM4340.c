@@ -37,7 +37,7 @@
 #define KP_MAX 500.0f       //这里限制到500
 #define KD_MIN 0.0f
 #define KD_MAX 5.0f
-#define T_MIN -40.0f
+#define T_MIN -40.0f    // v1.1扭矩峰值是40Nm
 #define T_MAX 40.0f
 
 /* 内部自定义数据类型的变量 --------------------------------------------------*/
