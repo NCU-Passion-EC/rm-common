@@ -45,6 +45,15 @@ extern uint8_t GlobalDebugMode;
 #endif
 #endif
 
+/* 与 user_malloc 配对：谁申请谁释放，两处要用同一套分配器 */
+#ifndef user_free
+#ifdef _CMSIS_OS_H
+#define user_free vPortFree
+#else
+#define user_free free
+#endif
+#endif
+
 /* boolean type definitions */
 #ifndef TRUE
 #define TRUE 1 /**< boolean true  */
@@ -151,6 +160,8 @@ int float_rounding(float raw);
 #define rad_format(Ang) loop_float_constrain((Ang), -PI, PI)
 
 void OLS_Init(Ordinary_Least_Squares_t *OLS, uint16_t order);
+/* 释放 OLS_Init 申请的缓冲。对同一对象再次 OLS_Init 之前必须先调它，否则泄漏 */
+void OLS_Deinit(Ordinary_Least_Squares_t *OLS);
 void OLS_Update(Ordinary_Least_Squares_t *OLS, float deltax, float y);
 float OLS_Derivative(Ordinary_Least_Squares_t *OLS, float deltax, float y);
 float OLS_Smooth(Ordinary_Least_Squares_t *OLS, float deltax, float y);

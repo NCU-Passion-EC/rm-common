@@ -220,6 +220,35 @@ void OLS_Init(Ordinary_Least_Squares_t *OLS, uint16_t order)
 }
 
 /**
+  * @brief          释放最小二乘法内部缓冲
+  * @param[in]      最小二乘法结构体
+  * @retval         返回空
+  * @attention      OLS_Init 会为 x / y 各申请 order 个 float。若要对同一个对象再次
+  *                 OLS_Init，必须先调用本函数；否则旧缓冲的指针被直接覆盖，
+  *                 内存再也回收不回来（板子上表现为堆被慢慢吃光，
+  *                 主机侧用 LeakSanitizer 跑 SIL 会直接报 direct leak）。
+  *                 本函数对 NULL 与"已释放"状态都安全，可重复调用。
+  */
+void OLS_Deinit(Ordinary_Least_Squares_t *OLS)
+{
+    if (OLS == 0)
+    {
+        return;
+    }
+    if (OLS->x != 0)
+    {
+        user_free(OLS->x);
+        OLS->x = 0;
+    }
+    if (OLS->y != 0)
+    {
+        user_free(OLS->y);
+        OLS->y = 0;
+    }
+    OLS->Count = 0;
+}
+
+/**
   * @brief          最小二乘法拟合
   * @param[in]      最小二乘法结构体
   * @param[in]      信号新样本距上一个样本时间间隔

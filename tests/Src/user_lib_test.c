@@ -156,6 +156,10 @@ static void case_ols(void)
     const float deltax = 0.001f;
     float last = 0.0f;
 
+    /* OLS_Init 会 malloc 两块缓冲，指针存在结构体里。先清零是为了让
+       "未 Init 就 Deinit" 这种误用也落在可控状态（free(NULL) 安全）。 */
+    memset(&ols, 0, sizeof(ols));
+
     /* y = 3t + 5，喂满一个窗口后斜率必须是 3 */
     OLS_Init(&ols, 8U);
     CHECK_INT(ols.Order, 8);
@@ -179,7 +183,13 @@ static void case_ols(void)
     }
     CHECK_NEAR(Get_OLS_Derivative(&ols), 3.0, 0.01);
 
-    /* 常数信号：斜率必须收敛到 0（这条能抓住"残差没清零"的实现错误） */
+    /* 常数信号：斜率必须收敛到 0（这条能抓住"残差没清零"的实现错误）。
+       同一对象再次 Init 之前必须先 Deinit：OLS_Init 会无条件 malloc，
+       直接再 Init 会把上一组缓冲的指针覆盖掉，内存再也回收不回来——
+       CI 的 make sanitize 正是靠 LeakSanitizer 把这种泄漏抓出来的。 */
+    OLS_Deinit(&ols);
+    CHECK_INT(ols.x == NULL, 1);
+    CHECK_INT(ols.y == NULL, 1);
     OLS_Init(&ols, 8U);
     for (int i = 0; i <= 16; i++) {
         (void)OLS_Derivative(&ols, deltax, 42.0f);
@@ -188,8 +198,13 @@ static void case_ols(void)
     /* 注意 OLS_Derivative 只算斜率、不更新截距，所以平滑值要通过 OLS_Smooth 取 */
     CHECK_NEAR(OLS_Smooth(&ols, deltax, 42.0f), 42.0, 0.05);
 
-    free(ols.x);
-    free(ols.y);
+    OLS_Deinit(&ols);
+
+    /* Deinit 必须幂等：重复调用（free(NULL)）不应崩，也不应二次释放 */
+    OLS_Deinit(&ols);
+    OLS_Deinit(&ols);
+    CHECK_INT(ols.x == NULL, 1);
+    CHECK_INT(ols.y == NULL, 1);
 }
 
 int main(void)
