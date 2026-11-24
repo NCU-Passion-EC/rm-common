@@ -37,8 +37,8 @@
 #define KP_MAX 500.0f       //这里限制到500
 #define KD_MIN 0.0f
 #define KD_MAX 5.0f
-#define T_MIN -12.5f
-#define T_MAX 12.5f
+#define T_MIN -10.0f
+#define T_MAX 10.0f
 
 /* 内部自定义数据类型的变量 --------------------------------------------------*/
 
