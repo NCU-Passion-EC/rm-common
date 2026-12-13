@@ -7,6 +7,7 @@
 // 定义状态码
 #define ARM_MATH_SUCCESS       0
 #define ARM_MATH_SIZE_MISMATCH 1
+#define ARM_MATH_SINGULAR      2   // 矩阵奇异（不可逆），区别于"尺寸不匹配"
 
 // 模拟 ARM DSP 的矩阵结构体
 typedef struct {

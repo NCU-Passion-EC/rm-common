@@ -353,9 +353,11 @@ void Kalman_Filter_xhatMinusUpdate(KalmanFilter_t *kf)
             kf->temp_vector.numRows = kf->xhatSize;
             kf->temp_vector.numCols = 1;
             kf->MatStatus = Matrix_Multiply(&kf->F, &kf->xhat, &kf->temp_vector);
+            if (kf->MatStatus != ARM_MATH_SUCCESS) return;
             kf->temp_vector1.numRows = kf->xhatSize;
             kf->temp_vector1.numCols = 1;
             kf->MatStatus = Matrix_Multiply(&kf->B, &kf->u, &kf->temp_vector1);
+            if (kf->MatStatus != ARM_MATH_SUCCESS) return;
             kf->MatStatus = Matrix_Add(&kf->temp_vector, &kf->temp_vector1, &kf->xhatminus);
         }
         else
@@ -370,10 +372,13 @@ void Kalman_Filter_PminusUpdate(KalmanFilter_t *kf)
     if (!kf->SkipEq2)
     {
         kf->MatStatus = Matrix_Transpose(&kf->F, &kf->FT);
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->MatStatus = Matrix_Multiply(&kf->F, &kf->P, &kf->Pminus);
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->temp_matrix.numRows = kf->Pminus.numRows;
         kf->temp_matrix.numCols = kf->FT.numCols;
         kf->MatStatus = Matrix_Multiply(&kf->Pminus, &kf->FT, &kf->temp_matrix); // temp_matrix = F P(k-1) FT
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->MatStatus = Matrix_Add(&kf->temp_matrix, &kf->Q, &kf->Pminus);
     }
 }
@@ -382,19 +387,25 @@ void Kalman_Filter_SetK(KalmanFilter_t *kf)
     if (!kf->SkipEq3)
     {
         kf->MatStatus = Matrix_Transpose(&kf->H, &kf->HT); // z|x => x|z
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->temp_matrix.numRows = kf->H.numRows;
         kf->temp_matrix.numCols = kf->Pminus.numCols;
         kf->MatStatus = Matrix_Multiply(&kf->H, &kf->Pminus, &kf->temp_matrix); // temp_matrix = H·P'(k)
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->temp_matrix1.numRows = kf->temp_matrix.numRows;
         kf->temp_matrix1.numCols = kf->HT.numCols;
         kf->MatStatus = Matrix_Multiply(&kf->temp_matrix, &kf->HT, &kf->temp_matrix1); // temp_matrix1 = H·P'(k)·HT
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->S.numRows = kf->R.numRows;
         kf->S.numCols = kf->R.numCols;
         kf->MatStatus = Matrix_Add(&kf->temp_matrix1, &kf->R, &kf->S); // S = H P'(k) HT + R
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->MatStatus = Matrix_Inverse(&kf->S, &kf->temp_matrix1);     // temp_matrix1 = inv(H·P'(k)·HT + R)
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;                 // 求逆失败：保留错误码，不再算 K
         kf->temp_matrix.numRows = kf->Pminus.numRows;
         kf->temp_matrix.numCols = kf->HT.numCols;
         kf->MatStatus = Matrix_Multiply(&kf->Pminus, &kf->HT, &kf->temp_matrix); // temp_matrix = P'(k)·HT
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->MatStatus = Matrix_Multiply(&kf->temp_matrix, &kf->temp_matrix1, &kf->K);
     }
 }
@@ -405,12 +416,15 @@ void Kalman_Filter_xhatUpdate(KalmanFilter_t *kf)
         kf->temp_vector.numRows = kf->H.numRows;
         kf->temp_vector.numCols = 1;
         kf->MatStatus = Matrix_Multiply(&kf->H, &kf->xhatminus, &kf->temp_vector); // temp_vector = H xhat'(k)
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->temp_vector1.numRows = kf->z.numRows;
         kf->temp_vector1.numCols = 1;
         kf->MatStatus = Matrix_Subtract(&kf->z, &kf->temp_vector, &kf->temp_vector1); // temp_vector1 = z(k) - H·xhat'(k)
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->temp_vector.numRows = kf->K.numRows;
         kf->temp_vector.numCols = 1;
         kf->MatStatus = Matrix_Multiply(&kf->K, &kf->temp_vector1, &kf->temp_vector); // temp_vector = K(k)·(z(k) - H·xhat'(k))
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->MatStatus = Matrix_Add(&kf->xhatminus, &kf->temp_vector, &kf->xhat);
     }
 }
@@ -423,7 +437,9 @@ void Kalman_Filter_P_Update(KalmanFilter_t *kf)
         kf->temp_matrix1.numRows = kf->temp_matrix.numRows;
         kf->temp_matrix1.numCols = kf->Pminus.numCols;
         kf->MatStatus = Matrix_Multiply(&kf->K, &kf->H, &kf->temp_matrix);                 // temp_matrix = K(k)·H
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->MatStatus = Matrix_Multiply(&kf->temp_matrix, &kf->Pminus, &kf->temp_matrix1); // temp_matrix1 = K(k)·H·P'(k)
+        if (kf->MatStatus != ARM_MATH_SUCCESS) return;
         kf->MatStatus = Matrix_Subtract(&kf->Pminus, &kf->temp_matrix1, &kf->P);
     }
 }
@@ -436,6 +452,10 @@ void Kalman_Filter_P_Update(KalmanFilter_t *kf)
  */
 float *Kalman_Filter_Update(KalmanFilter_t *kf)
 {
+    // 本轮更新的状态码，从"成功"开始；任一矩阵运算失败都会在这里保留首个错误，
+    // 后续式子看到非成功状态会短路，不再用无效的中间结果继续算。
+    kf->MatStatus = ARM_MATH_SUCCESS;
+
     // 0. 获取量测信息
     Kalman_Filter_Measure(kf);
     if (kf->User_Func0_f != NULL)
@@ -449,7 +469,8 @@ float *Kalman_Filter_Update(KalmanFilter_t *kf)
 
     // 预测更新
     // 2. P'(k) = A·P(k-1)·AT + Q
-    Kalman_Filter_PminusUpdate(kf);
+    if (kf->MatStatus == ARM_MATH_SUCCESS)
+        Kalman_Filter_PminusUpdate(kf);
     if (kf->User_Func2_f != NULL)
         kf->User_Func2_f(kf);
 
@@ -457,21 +478,24 @@ float *Kalman_Filter_Update(KalmanFilter_t *kf)
     {
         // 量测更新
         // 3. K(k) = P'(k)·HT / (H·P'(k)·HT + R)
-        Kalman_Filter_SetK(kf);
+        if (kf->MatStatus == ARM_MATH_SUCCESS)
+            Kalman_Filter_SetK(kf);
 
         if (kf->User_Func3_f != NULL)
             kf->User_Func3_f(kf);
 
         // 融合
         // 4. xhat(k) = xhat'(k) + K(k)·(z(k) - H·xhat'(k))
-        Kalman_Filter_xhatUpdate(kf);
+        if (kf->MatStatus == ARM_MATH_SUCCESS)
+            Kalman_Filter_xhatUpdate(kf);
 
         if (kf->User_Func4_f != NULL)
             kf->User_Func4_f(kf);
 
         // 修正方差
         // 5. P(k) = (1-K(k)·H)·P'(k) ==> P(k) = P'(k)-K(k)·H·P'(k)
-        Kalman_Filter_P_Update(kf);
+        if (kf->MatStatus == ARM_MATH_SUCCESS)
+            Kalman_Filter_P_Update(kf);
     }
     else
     {

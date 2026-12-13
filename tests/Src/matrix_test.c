@@ -238,24 +238,60 @@ static void case_inverse_random_4x4(void)
 
 static void case_inverse_singular(void)
 {
-    /* 两行相同 -> 奇异，必须返回错误码而不是算出一个"看起来正常"的矩阵 */
+    /* 两行相同 -> 奇异，必须返回"数值求解失败"错误码，
+       区别于"尺寸不匹配"（SIZE_MISMATCH），调用方能据此区分两类失败 */
     float va[4] = { 1.0f, 2.0f, 2.0f, 4.0f };
     arm_matrix_instance_f32 a;
     arm_matrix_instance_f32 inv;
 
     arm_mat_init_f32(&a, 2U, 2U, va);
     arm_mat_init_f32(&inv, 2U, 2U, g_c);
-    CHECK_INT(arm_mat_inverse_f32(&a, &inv), ARM_MATH_SIZE_MISMATCH);
+    CHECK_INT(arm_mat_inverse_f32(&a, &inv), ARM_MATH_SINGULAR);
 
-    /* 全零矩阵 */
+    /* 全零矩阵同样是奇异 */
     memset(va, 0, sizeof(va));
     arm_mat_init_f32(&a, 2U, 2U, va);
-    CHECK_INT(arm_mat_inverse_f32(&a, &inv), ARM_MATH_SIZE_MISMATCH);
+    CHECK_INT(arm_mat_inverse_f32(&a, &inv), ARM_MATH_SINGULAR);
 
-    /* 非方阵 */
+    /* 非方阵是尺寸问题，不是奇异 */
     arm_mat_init_f32(&a, 2U, 3U, g_a);
     arm_mat_init_f32(&inv, 3U, 3U, g_c);
     CHECK_INT(arm_mat_inverse_f32(&a, &inv), ARM_MATH_SIZE_MISMATCH);
+}
+
+static void case_inverse_guard_limits(void)
+{
+    /* 求逆工作区是固定 4x4：阶数超过 4 必须在写入前拒绝，否则越界写坏栈。
+       这正是评审点出的"公开接口没有声明支持范围"缺陷。 */
+    float big[25];
+    arm_matrix_instance_f32 a;
+    arm_matrix_instance_f32 inv;
+
+    arm_mat_init_f32(&a, 5U, 5U, big);
+    arm_mat_init_f32(&inv, 5U, 5U, g_a);
+    CHECK_INT(arm_mat_inverse_f32(&a, &inv), ARM_MATH_SIZE_MISMATCH);
+
+    /* 空矩阵（0x0）也必须拒绝 */
+    arm_mat_init_f32(&a, 0U, 0U, big);
+    arm_mat_init_f32(&inv, 0U, 0U, g_a);
+    CHECK_INT(arm_mat_inverse_f32(&a, &inv), ARM_MATH_SIZE_MISMATCH);
+
+    /* 目标矩阵尺寸与源不一致：拒绝，避免 memcpy 越界 */
+    {
+        float va[4] = { 4.0f, 7.0f, 2.0f, 6.0f };
+        arm_mat_init_f32(&a, 2U, 2U, va);
+        arm_mat_init_f32(&inv, 3U, 3U, g_c);
+        CHECK_INT(arm_mat_inverse_f32(&a, &inv), ARM_MATH_SIZE_MISMATCH);
+    }
+
+    /* 未初始化 / 空指针：拒绝而非崩溃 */
+    {
+        arm_matrix_instance_f32 empty;
+        memset(&empty, 0, sizeof(empty));
+        arm_mat_init_f32(&a, 2U, 2U, g_a);
+        CHECK_INT(arm_mat_inverse_f32(&a, &empty), ARM_MATH_SIZE_MISMATCH);
+        CHECK_INT(arm_mat_inverse_f32(&empty, &a), ARM_MATH_SIZE_MISMATCH);
+    }
 }
 
 int main(void)
@@ -269,6 +305,7 @@ int main(void)
     TEST_CASE("1~4 阶求逆后 A·A⁻¹ = I")   { case_inverse_is_left_inverse(); }
     TEST_CASE("随机 4x4 求逆")            { case_inverse_random_4x4(); }
     TEST_CASE("奇异矩阵与非方阵被拒绝")   { case_inverse_singular(); }
+    TEST_CASE("求逆阶数/指针边界防护")    { case_inverse_guard_limits(); }
 
     return TEST_DONE();
 }

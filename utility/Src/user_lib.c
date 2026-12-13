@@ -204,19 +204,43 @@ int float_rounding(float raw)
   * @brief          最小二乘法初始化
   * @param[in]      最小二乘法结构体
   * @param[in]      样本数
-  * @retval         返回空
+  * @retval         OLS_OK(0) 成功；OLS_ERR_ARG 非法参数；OLS_ERR_ALLOC 内存分配失败
+  * @attention      x / y 各申请 order 个 float。任一次分配失败都会把已申请的另一块
+  *                 释放掉，并把两根指针清成 NULL，保证对象处于"可安全重新初始化或
+  *                 直接 Deinit"的一致状态；调用方务必检查返回值，失败时不要再
+  *                 调用 OLS_Update / OLS_Derivative / OLS_Smooth。
   */
-void OLS_Init(Ordinary_Least_Squares_t *OLS, uint16_t order)
+int OLS_Init(Ordinary_Least_Squares_t *OLS, uint16_t order)
 {
+    if (OLS == 0 || order == 0U)
+    {
+        return OLS_ERR_ARG;
+    }
+
     OLS->Order = order;
     OLS->Count = 0;
-    OLS->x = (float *)user_malloc(sizeof(float) * order);
-    OLS->y = (float *)user_malloc(sizeof(float) * order);
     OLS->k = 0;
     OLS->b = 0;
+
+    OLS->x = (float *)user_malloc(sizeof(float) * order);
+    if (OLS->x == 0)
+    {
+        OLS->y = 0;
+        return OLS_ERR_ALLOC;               // 第一次分配就失败，x/y 均为 NULL
+    }
+
+    OLS->y = (float *)user_malloc(sizeof(float) * order);
+    if (OLS->y == 0)
+    {
+        user_free(OLS->x);                  // 回滚已成功的第一次分配
+        OLS->x = 0;
+        return OLS_ERR_ALLOC;               // 第二次分配失败
+    }
+
     memset((void *)OLS->x, 0, sizeof(float) * order);
     memset((void *)OLS->y, 0, sizeof(float) * order);
     memset((void *)OLS->t, 0, sizeof(float) * 4);
+    return OLS_OK;
 }
 
 /**

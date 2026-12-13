@@ -161,7 +161,7 @@ static void case_ols(void)
     memset(&ols, 0, sizeof(ols));
 
     /* y = 3t + 5，喂满一个窗口后斜率必须是 3 */
-    OLS_Init(&ols, 8U);
+    CHECK_INT(OLS_Init(&ols, 8U), OLS_OK);
     CHECK_INT(ols.Order, 8);
 
     for (int i = 0; i <= 8; i++) {
@@ -190,7 +190,7 @@ static void case_ols(void)
     OLS_Deinit(&ols);
     CHECK_INT(ols.x == NULL, 1);
     CHECK_INT(ols.y == NULL, 1);
-    OLS_Init(&ols, 8U);
+    CHECK_INT(OLS_Init(&ols, 8U), OLS_OK);
     for (int i = 0; i <= 16; i++) {
         (void)OLS_Derivative(&ols, deltax, 42.0f);
     }
@@ -207,6 +207,27 @@ static void case_ols(void)
     CHECK_INT(ols.y == NULL, 1);
 }
 
+static void case_ols_init_failure(void)
+{
+    /* OLS_Init 现在返回错误码：调用方必须能区分"参数非法"与"分配失败"，
+       失败后对象应处于可安全 Deinit / 重新 Init 的一致状态。 */
+    Ordinary_Least_Squares_t ols;
+    memset(&ols, 0, sizeof(ols));
+
+    /* 空指针 / order=0：参数非法，不改动对象 */
+    CHECK_INT(OLS_Init(NULL, 8U), OLS_ERR_ARG);
+    CHECK_INT(OLS_Init(&ols, 0U), OLS_ERR_ARG);
+
+    /* 正常路径仍返回成功 */
+    CHECK_INT(OLS_Init(&ols, 4U), OLS_OK);
+    CHECK_INT(ols.Order, 4);
+    CHECK(ols.x != NULL);
+    CHECK(ols.y != NULL);
+    OLS_Deinit(&ols);
+    CHECK_INT(ols.x == NULL, 1);
+    CHECK_INT(ols.y == NULL, 1);
+}
+
 int main(void)
 {
     TEST_SUITE("user_lib (开方/斜坡/限幅/OLS)");
@@ -216,6 +237,7 @@ int main(void)
     TEST_CASE("逐点小工具")           { case_scalar_helpers(); }
     TEST_CASE("限幅宏")               { case_macros(); }
     TEST_CASE("最小二乘拟合/平滑/微分") { case_ols(); }
+    TEST_CASE("OLS 初始化失败语义")   { case_ols_init_failure(); }
 
     return TEST_DONE();
 }

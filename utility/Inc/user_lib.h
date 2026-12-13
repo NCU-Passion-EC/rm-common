@@ -129,6 +129,14 @@ typedef struct
     float t[4];
 } __packed  Ordinary_Least_Squares_t;
 
+/* OLS_Init 返回码：调用方据此区分"参数非法"与"内存分配失败"，失败结果不再使用 */
+enum
+{
+    OLS_OK = 0,
+    OLS_ERR_ARG = -1,     /* 空指针 / order 为 0 */
+    OLS_ERR_ALLOC = -2,   /* user_malloc 失败 */
+};
+
 //快速开方
 float Sqrt(float x);
 
@@ -159,7 +167,7 @@ int float_rounding(float raw);
 //弧度格式化为-PI~PI
 #define rad_format(Ang) loop_float_constrain((Ang), -PI, PI)
 
-void OLS_Init(Ordinary_Least_Squares_t *OLS, uint16_t order);
+int OLS_Init(Ordinary_Least_Squares_t *OLS, uint16_t order);
 /* 释放 OLS_Init 申请的缓冲。对同一对象再次 OLS_Init 之前必须先调它，否则泄漏 */
 void OLS_Deinit(Ordinary_Least_Squares_t *OLS);
 void OLS_Update(Ordinary_Least_Squares_t *OLS, float deltax, float y);
